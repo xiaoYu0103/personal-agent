@@ -1,0 +1,3 @@
+- insert:
+    - id: personal-markdown-reader
+      name: ./dist/reader.js

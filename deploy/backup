@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /var/lib/pabrain
+mountpoint -q .
+systemctl is-active --quiet personal-agent.service
+dest=/var/backups/personal-agent
+install -d -m 700 "$dest"
+exec 9<>maintenance.lock
+flock -w 300 9
+file="$dest/brain-$(date -u +%Y%m%dT%H%M%SZ).tar.gz.age"
+trap 'systemctl start personal-agent.service' EXIT
+systemctl stop personal-agent.service
+paths=(brain state/runtime.sqlite)
+for filepart in state/runtime.sqlite-wal state/runtime.sqlite-shm; do
+  if [[ -f $filepart ]]; then paths+=("$filepart"); fi
+done
+runuser -u pabrain -- tar -czf - "${paths[@]}" | age -R /opt/personal-agent/backup.pub -o "$file.partial"
+mv -T "$file.partial" "$file"
+find "$dest" -maxdepth 1 -type f -name 'brain-*.tar.gz.age' -mtime +30 -delete

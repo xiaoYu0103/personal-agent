@@ -1,0 +1,5 @@
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=2
+[Install]
+WantedBy=timers.target

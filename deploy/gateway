@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+umask 077
+[[ ${SSH_ORIGINAL_COMMAND:-} == brain-v1 && $1 =~ ^[a-z0-9_-]{1,32}$ ]] || { logger -t brain-gateway -- "rejected device=$1"; exit 1; }
+cd /var/lib/pabrain
+mountpoint -q .
+app=/opt/personal-agent
+ulimit -c 0
+exec env -i HOME="$PWD" PATH="$app/node/bin:/usr/bin:/bin" LANG=C.UTF-8 TZ=Asia/Shanghai \
+ BRAIN_GATEWAY="$1" BRAIN_HOME="$PWD/state" BRAIN_VAULT="$PWD/brain" TMPDIR="$PWD/tmp" \
+ BRAIN_DSH_BIN="$app/engine/node_modules/@deepseek-ai/dsh/lib/bin.js" \
+ timeout -k 4 265 flock -w 6 -s "$PWD/maintenance.lock" flock -w 5 "$PWD/request.lock" \
+ "$app/node/bin/node" "$app/app/dist/cli.js"

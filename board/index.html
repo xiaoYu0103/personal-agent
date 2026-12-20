@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f6f1" />
+    <title>记忆观察 · Personal Agent</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="brand"
+          ><svg viewBox="0 0 32 32">
+            <circle cx="16" cy="16" r="15" fill="#1b4038" />
+            <path
+              d="M7 19Q19 20 24 8Q24 24 10 23M10 23L19 15"
+              stroke="#cdeead"
+              fill="none"
+              stroke-width="2"
+            /></svg
+          >个人记忆</span
+        ><small id="stamp"></small>
+      </header>
+      <section id="login" hidden>
+        <div class="hero">
+          <small>PERSONAL AGENT</small>
+          <h1>连接你的记忆库</h1>
+          <p>首次使用，请输入一次性配对码。</p>
+        </div>
+        <form>
+          <label for="code">设备配对码</label
+          ><input
+            id="code"
+            autocomplete="one-time-code"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="16 位配对码"
+            required
+            maxlength="24"
+          /><button class="primary">登录并记住此设备</button>
+          <p>仅在私人设备上登录。登录有效期为 30 天，可随时退出。</p>
+        </form>
+      </section>
+      <p role="alert" id="error"></p>
+      <button id="retry" hidden>重新加载</button>
+      <section id="board" hidden>
+        <div id="content"></div>
+        <nav>
+          <button data-tab="0">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 13V3h7v10zM14 8V3h7v5zM3 21v-4h7v4zM14 21v-9h7v9z" /></svg
+            >概览
+          </button>
+          <button data-tab="1">
+            <svg viewBox="0 0 24 24">
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" /></svg
+            >记忆
+          </button>
+          <button data-tab="2">
+            <svg viewBox="0 0 24 24"><path d="M3 20h18M5 16v-5M12 16V3M19 16V7" /></svg>运行
+          </button>
+        </nav>
+      </section>
+    </main>
+  </body>
+</html>

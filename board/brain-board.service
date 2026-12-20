@@ -1,0 +1,25 @@
+[Unit]
+Description=Read-only memory dashboard
+After=network.target
+[Service]
+EnvironmentFile=/etc/brain-board.env
+User=brainboard
+Group=brainboard
+StateDirectory=brain-board
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/personal-agent/node/bin/node /opt/personal-agent/app/board/server.mjs serve
+Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/pabrain
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+- id: agent-default-model
+  config:
+    provider: brain-deepseek
+    model: deepseek-flash
+- id: llm-pi-ai
+  config:
+    providers:
+      brain-deepseek:
+        displayName: DeepSeek
+        apiKeyEnv: BRAIN_DEEPSEEK_API_KEY
+        api: openai-completions
+        baseURL: https://api.deepseek.com/v1
+        retryPolicy: { mode: normal, maxRetries: 0 }
+        models:
+          - id: deepseek-flash
+            name: DeepSeek Flash
+            maxTokens: 4096

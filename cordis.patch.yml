@@ -1,0 +1,6 @@
+- insert:
+    - id: personal-memory
+      name: personal-agent-bundle
+    - id: personal-host
+      name: personal-agent-bundle/host
+      inject: [personalMemory]

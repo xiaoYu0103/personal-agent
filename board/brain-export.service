@@ -1,0 +1,22 @@
+[Unit]
+Description=Prepare private dashboard snapshot
+ConditionPathIsMountPoint=/var/lib/pabrain
+After=personal-agent.service
+[Service]
+Type=oneshot
+User=pabrain
+Group=brainboard
+SupplementaryGroups=pabrain
+RuntimeDirectory=brain-export
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/var/lib/pabrain
+UMask=0027
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/personal-agent/node/bin/node /opt/personal-agent/app/board/snapshot.mjs
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/var/lib/pabrain/keys.json
+LimitCORE=0

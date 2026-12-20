@@ -1,0 +1,25 @@
+#!/bin/bash
+# Administrator-only device enrollment/revocation. Public key on stdin.
+set -euo pipefail
+cd /opt/personal-agent/login/.ssh
+exec 9>devices.lock
+flock 9
+[[ $2 =~ ^[a-z0-9_-]{1,32}$ ]]
+file=authorized_keys
+touch "$file"
+tmp=$(mktemp ./keys.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+awk -v label="brain:$2" '$NF!=label' "$file" > "$tmp"
+case "$1" in
+  add)
+    read -r type key _
+    [[ $type == ssh-ed25519 && $key =~ ^[A-Za-z0-9+/]{68}$ ]]
+    printf '%s %s\n' "$type" "$key" | ssh-keygen -lf - >/dev/null
+    if grep -qF "$key" "$tmp"; then exit 1; fi
+    printf 'restrict,command="/opt/personal-agent/gateway %s" %s %s brain:%s\n' "$2" "$type" "$key" "$2" >> "$tmp"
+    ;;
+  revoke) ;;
+  *) exit 2 ;;
+esac
+chmod 644 "$tmp"
+mv -T "$tmp" "$file"

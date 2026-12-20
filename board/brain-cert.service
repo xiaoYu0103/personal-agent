@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew IP certificate for private dashboard
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/personal-agent/cert
+ExecStart=/opt/personal-agent/cert/bin/certbot renew --quiet --config-dir /opt/personal-agent/cert/config --work-dir /opt/personal-agent/cert/work --logs-dir /opt/personal-agent/cert/logs --deploy-hook "/usr/bin/systemctl reload nginx"

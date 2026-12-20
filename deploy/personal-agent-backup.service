@@ -1,0 +1,7 @@
+[Unit]
+Description=Encrypted personal memory backup
+ConditionPathIsMountPoint=/var/lib/pabrain
+
+[Service]
+Type=oneshot
+ExecStart=/opt/personal-agent/backup

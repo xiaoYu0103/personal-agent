@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec runuser -u brainboard -- /opt/personal-agent/node/bin/node /opt/personal-agent/app/board/server.mjs "$@"
