@@ -87,7 +87,9 @@ $batch = .\brain.cmd dream | ConvertFrom-Json
 
 默认启动时和每 60 分钟整理一批，最多 20 条。普通记录自动写入本地 Git。core、goal、--review、--replaces 和同主题不同内容的 knowledge 先单独暂存，普通记录继续处理。用 inbox 查待办。已有候选时暂停，使用 status、diff、publish 或 discard 处理。设置 BRAIN_INTERVAL_MINUTES 为 0 可关闭，1 到 1440 可调整间隔。宿主关闭期间没有后台进程。
 
-在本目录运行 `.\install-clients.ps1` 预览 Codex 与 DSH 的全局 AGENTS.md 和 personal-memory Skill 路径。确认启用后加 `-Apply` 并新开会话。已有文件不同会停止，避免覆盖。重要任务由当前 Agent 在回复前按需保存摘要，不扫描旧会话。移动仓库后需检查 Skill 内的绝对路径。
+在本目录运行 `.\install-clients.ps1` 预览 Codex 与 DSH 的全局 AGENTS.md 和 personal-memory Skill 路径。确认启用后加 `-Apply` 并新开会话。已有文件不同会停止，避免覆盖。移动仓库后需检查 Skill 内的绝对路径。
+
+[全局指令](skills/global-memory.md)和[采集规则](skills/personal-memory/SKILL.md)按独立事件记录。简单事实可一句说清，复杂决定保留背景、取舍、验证结果和遗留问题。首句优先说明状态，跨会话只补重要变化，不扫描旧会话。升级已有安装时只合并个人记忆段和 Skill 通用部分，保留本机 CLI 路径、权限限制及其他指令。
 
 ### 更正与撤回
 
