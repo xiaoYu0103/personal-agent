@@ -124,9 +124,17 @@ export class Memory {
     return { ...row, members: JSON.parse(String(row.members)) } as Batch
   }
   private recover() {
-    const row = this.db.prepare("SELECT * FROM batches WHERE status='draft'").get() as Batch | undefined
-    if (row && this.versions.contains(row.branch, row.output)) {
-      this.db.prepare("UPDATE batches SET status='published' WHERE id=?").run(row.id)
+    const rows = this.db.prepare("SELECT * FROM batches WHERE status IN ('draft','publishing')").all()
+    for (const row of rows) {
+      if (this.versions.contains(String(row.branch), String(row.output))) {
+        this.db.prepare("UPDATE batches SET status='published' WHERE id=?").run(row.id)
+      } else if (row.status === 'publishing') {
+        // No fast-forward occurred. Release only this automatic attempt for retry.
+        this.atomic(() => {
+          this.db.prepare('UPDATE inbox SET batch=NULL WHERE batch=?').run(row.id)
+          this.db.prepare("UPDATE batches SET status='discarded' WHERE id=?").run(row.id)
+        })
+      }
     }
   }
   private pending(limit = 100, automatic = false) {
@@ -214,11 +222,15 @@ export class Memory {
     return { id: entry.id, duplicate: false }
   }
 
-  private dream(limit: number, automatic = false) {
+  private dream(limit: number) {
     const current = this.db.prepare("SELECT id FROM batches WHERE status='draft'").get()
     if (current) return this.getBatch(String(current.id))
-    const entries = this.pending(limit, automatic)
+    const entries = this.pending(limit)
     if (!entries.length) return { status: 'empty' }
+    return this.prepareBatch(entries, 'draft')
+  }
+
+  private prepareBatch(entries: Entry[], status: 'draft' | 'publishing') {
     const branch = this.versions.clean()
     const base = this.versions.head()
     this.library.sync()
@@ -229,8 +241,8 @@ export class Memory {
     const output = this.versions.draft(id, base, catalog(this.library, changes))
     const members = entries.map((e) => e.id)
     this.db
-      .prepare("INSERT INTO batches VALUES (?,?,?,?,'draft',?,?)")
-      .run(id, base, branch, output, JSON.stringify(members), new Date().toISOString())
+      .prepare('INSERT INTO batches VALUES (?,?,?,?,?,?,?)')
+      .run(id, base, branch, output, status, JSON.stringify(members), new Date().toISOString())
     for (const ent of members) this.db.prepare('UPDATE inbox SET batch=? WHERE id=?').run(id, ent)
     return this.getBatch(id)
   }
@@ -251,17 +263,49 @@ export class Memory {
     return this.getBatch(id)
   }
 
-  /** Only newly created, ordinary offline batches can publish unattended. */
+  // Persist intent before moving Git. A crash on either side of the fast-forward
+  // is recoverable without occupying the single manual draft slot.
+  private publishOrdinary(entry: Entry) {
+    const b = this.atomic(() => this.prepareBatch([entry], 'publishing'))
+    this.versions.publish(b.branch, b.base, b.output)
+    this.db.prepare("UPDATE batches SET status='published' WHERE id=?").run(b.id)
+    return b.output
+  }
+
+  private save(args: ReturnType<typeof readArgs>) {
+    const result = this.atomic(() => this.remember(args))
+    const row = this.db
+      .prepare(
+        'SELECT payload, status, output, held.id AS held FROM inbox LEFT JOIN batches ON batches.id=inbox.batch LEFT JOIN held ON held.id=inbox.id WHERE inbox.id=?',
+      )
+      .get(result.id)!
+    if (row.status === 'published') return { ...result, status: 'published', version: row.output }
+    if (row.held || row.status === 'draft') return { ...result, status: 'review', reviewRequired: true }
+    try {
+      const version = this.publishOrdinary(JSON.parse(String(row.payload)))
+      return { ...result, status: 'published', version }
+    } catch {
+      this.recover()
+      const published = this.db
+        .prepare(
+          "SELECT output FROM batches JOIN inbox ON inbox.batch=batches.id WHERE inbox.id=? AND status='published'",
+        )
+        .get(result.id)
+      if (published) return { ...result, status: 'published', version: published.output }
+      return { ...result, status: 'pending', reason: '已保存到收件箱，尚未发布，请检查记忆库状态后重试' }
+    }
+  }
+
   tick() {
     this.recover()
-    if (this.reflecting || this.db.prepare("SELECT id FROM batches WHERE status='draft'").get())
-      return 'waiting'
     const entries = this.pending(20, true)
-    if (!entries.length) return this.pending(1).length ? 'waiting' : 'empty'
-    const batch = this.atomic(() => this.dream(entries.length, true))
-    if (!('id' in batch)) return 'empty'
-
-    return this.atomic(() => this.finish(batch.id, 'publish')).status
+    if (!entries.length)
+      return this.pending(1).length ||
+        this.db.prepare("SELECT 1 FROM batches WHERE status='draft'").get()
+        ? 'waiting'
+        : 'empty'
+    for (const entry of entries) this.publishOrdinary(entry)
+    return 'published'
   }
 
   /** A DSH suggestion can only amend the very candidate and sources previewed. */
@@ -375,9 +419,10 @@ export class Memory {
     const alerts: string[] = []
     if (this.budget.report().warning) alerts.push('额外模型预算已达 80%，请核对费用')
     if (this.db.prepare("SELECT id FROM batches WHERE status='draft'").get())
-      alerts.push('候选批次等待审核，自动归档暂停，请查看 diff 后发布或放弃')
+      alerts.push('有待审候选，请查看 diff，基线变化后需放弃并重新生成')
     if (this.db.prepare('SELECT 1 FROM held JOIN inbox USING(id) WHERE batch IS NULL').get())
       alerts.push('有暂存或待确认记录，使用 inbox 查看。普通记录继续自动整理')
+    if (this.pending(1, true).length) alerts.push('有普通记录尚未发布，请检查记忆库并重试')
     return alerts
   }
   run(request: unknown): unknown {
@@ -405,7 +450,7 @@ export class Memory {
         }
       case 'remember':
         if (args.related || args.replaces) this.library.sync()
-        return this.atomic(() => this.remember(args))
+        return this.save(args)
       case 'dream':
         return this.atomic(() => this.dream(limit))
       case 'plan-dream':

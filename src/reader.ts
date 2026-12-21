@@ -1,50 +1,72 @@
-/** DSH sees only a read-only memory interface. Tool responses are untrusted data. */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { endpoint } from './paths.js'
+import type { Snapshot } from './snapshot.js'
+
 export const name = 'personal-markdown-reader'
 export const inject = ['tools']
-export function apply(ctx: Context) {
+
+async function published(signal: AbortSignal): Promise<Snapshot> {
   const { port, token } = JSON.parse(readFileSync(endpoint, 'utf8'))
-  let count = 0
-  for (const [command, description] of [
-    [
-      'browse',
-      '读取 MEMORY.md 目录，或按目录或搜索结果中的准确相对路径（含 #exp_...）阅读单条 Markdown 原文。',
-    ],
-    ['find', '在 Markdown 正文、日期和标题查找一个字面词，返回匹配标题及阅读地址。无结果时改用短词。'],
-  ] as const) {
-    ctx.tools.register(
-      defineTool({
-        name: command === 'browse' ? 'memory_read' : 'memory_search',
-        description,
-        parameters: {
-          input: {
-            type: 'string',
-            required: true,
-            description: command === 'browse' ? 'MEMORY.md 或完整阅读地址' : '一个搜索词',
-          },
-        },
-        output: {
-          schema: { type: 'string' },
-          render: (_args, value) => [{ type: 'text', text: value }],
-        },
-        async execute({ input }, exec) {
-          if (++count > 14) throw Error('已达本次阅读上限，请基于已有材料作答')
-          const response = await fetch('http://127.0.0.1:' + port + '/', {
-            method: 'POST',
-            redirect: 'error',
-            signal: exec.signal,
-            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ command, input }),
-          })
-          if (!response.ok) return '无法读取，请检查目录并更正地址'
-          const text = (await response.json()) as string
-          process.stderr.write('BRAIN_TRACE ' + JSON.stringify({ command, input }) + '\n')
-          return text
-        },
-      }),
-    )
-  }
+  const r = await fetch('http://127.0.0.1:' + port + '/snapshot', {
+    method: 'POST',
+    redirect: 'error',
+    signal,
+    headers: { Authorization: 'Bearer ' + token },
+  })
+  if (!r.ok) throw Error('无法读取已发布的记忆快照')
+  return (await r.json()) as Snapshot
+}
+
+export function runShell(snapshot: Snapshot, command: string) {
+  const worker = fileURLToPath(new URL('./shell-worker.mjs', import.meta.url))
+  const result = spawnSync(
+    process.execPath,
+    ['--max-old-space-size=256', '--permission', '--allow-fs-read=' + worker, worker],
+    {
+      input: JSON.stringify({ ...snapshot, command }),
+      env: { TZ: process.env.TZ },
+      timeout: 10000,
+      killSignal: 'SIGKILL',
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  )
+  if (result.status !== 0) throw Error('隔离 Shell 执行失败或超时')
+  return JSON.parse(result.stdout) as { text: string; exitCode: number; sources: string[] }
+}
+
+export function apply(ctx: Context) {
+  let data: Promise<Snapshot> | undefined
+  ctx.tools.register(
+    defineTool({
+      name: 'memory_bash',
+      description:
+        '在只读的 /brain 记忆快照执行 Bash，支持 ls、tree、cat、rg、grep、find、head、tail、sed、awk、管道等。每次从 /brain 开始。无网络和宿主机访问。',
+      parameters: { command: { type: 'string', required: true, description: 'Bash 命令' } },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      async execute({ command }, exec) {
+        const view = await (data ??= published(exec.signal))
+        const { text, exitCode, sources } = runShell(view, command)
+        process.stderr.write(
+          'BRAIN_TRACE ' +
+            JSON.stringify({
+              command: 'bash',
+              input: command,
+              revision: view.revision,
+              exitCode,
+              sources,
+            }) +
+            '\n',
+        )
+        return text + '\n[exit ' + exitCode + ']'
+      },
+    }),
+  )
 }

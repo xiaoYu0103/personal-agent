@@ -21,6 +21,8 @@ $env:DSH_BIN = "$runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 $env:BRAIN_DSH_BIN = $env:DSH_BIN
 $env:TEST_AGENT_PLAN = "0"
 node test/dsh.smoke.mjs
+node test/ask.smoke.mjs
+node test/fallback.smoke.mjs
 ```
 
 个人数据和部署参数不随代码分发。不要在生产库上做开发测试。项目采用 [MIT 许可证](LICENSE)，package.json 的 private 字段防止误发 npm。
@@ -31,7 +33,7 @@ node test/dsh.smoke.mjs
 
 默认在本机运行，也可配置 [SSH 私有云模式](docs/CLOUD.md)。先运行 `.\brain.cmd status` 检查 transport。云端模式下 recall 也会把查询发到个人服务器。下文的本机读写、完整管理命令和本机启动方式仅适用于本地模式。
 
-一个独立的 DSH Bundle。平时使用 Codex、DSH 或终端，按需记下经历和查找过去的决定。用 ask 让 DSH 按需阅读 Markdown。离线查找和定时整理不请求云端。普通经历定时写入本地记忆仓库。手动候选、核心认知和目标需显式发布。
+一个独立的 DSH Bundle。平时使用 Codex、DSH 或终端，按需记下经历和查找过去的决定。用 ask 让 DSH 按需阅读 Markdown。离线查找和定时整理不请求云端。普通经历在 remember 返回前写入正式 Markdown 并单独提交到记忆仓库。手动候选、核心认知和目标需显式发布。
 
 [产品需求](docs/PRD.md) · [架构与批次设计](docs/ARCHITECTURE.md) · [进度及未完成项](docs/ROADMAP.md) · [可选 Skill](skills/personal-memory/SKILL.md)
 
@@ -44,7 +46,7 @@ node test/dsh.smoke.mjs
 .\brain.cmd recall "存储" --tag personal-agent
 ```
 
-- `ask` 将问题交给独立的 DSH 会话。它先看 MEMORY.md 的目录，再决定怎么搜索和选读。返回 answer、实际打开的 sources 和工具调用 trace。问题、目录、匹配标题及选读的正文会发给火山 Agent Plan，DSH 在本机保存会话。仅用于允许外发的资料。它只使用已发布的 Markdown。
+- `ask` 将问题交给独立的 DSH 会话。模型可直接读取 journal/YYYY/MM/DD.md，或用 rg、find、awk 和管道跨文件检索。MEMORY.md 仅供导航。返回 answer、根据输出匹配的 sources 和含命令、版本与退出码的 trace。问题和命令输出会发给火山 Agent Plan，DSH 在本机保存会话。仅用于允许外发的资料。
 - `recall` 按文字、标签和日期在本地查找，包含尚未发布的经历。对不能外发的内容，可由当前客户端使用多个短词查找，再用 read 按 ID 核对。
 - 每次发布自动更新 MEMORY.md 中的目录区，保留手写文字。目录最多列 120 条，较旧的记录也能由 Agent 使用文本查找工具发现。地址中 #exp_ 后缀是本程序的记录定位符。复制地址时保留后缀。
 
@@ -54,7 +56,7 @@ node test/dsh.smoke.mjs
 
 ```powershell
 .\brain.cmd status
-.\brain.cmd remember "选用 Markdown 方便用 Git 回顾决策" --key demo-01 --source manual --date 2026-12-18 --kind knowledge --title "知识库存储" --tag 设计
+.\brain.cmd remember "选用 Markdown 方便用 Git 回顾决策" --key demo-01 --source manual --date 2026-12-18 --kind knowledge --title "知识库存储" --tag 设计 --review
 .\brain.cmd recall "决策"
 $batch = .\brain.cmd dream | ConvertFrom-Json
 .\brain.cmd diff $batch.id
@@ -69,7 +71,7 @@ $batch = .\brain.cmd dream | ConvertFrom-Json
 .\brain.cmd batches
 ```
 
-- `remember` 的键唯一标识一次经历。同键同内容重试返回相同 ID，改正事实用新键、新记录。正文也可经 UTF-8 标准输入传递。来源用不透明标识，避免提交机密。不要用 Shell 拼接不可信输入。
+- `remember` 的键唯一标识一次经历。同键同内容重试返回相同 ID，改正事实用新键、新记录。返回的 status 为 published 时可由 ask 查到，version 是对应的 Git 提交。review 表示等待审核，pending 表示已保存但未发布，解决阻塞后可用原键和相同参数重试。正文也可经 UTF-8 标准输入传递。来源用不透明标识，避免提交机密。不要用 Shell 拼接不可信输入。
 - `recall` 返回摘要。用 `read ID` 读全文。笔记的 `entries` 列出可回查的原始经历，`related` 和 `backlinks` 表示关联。可用 `--tag`、`--date`、`--limit` 筛选。
 - `history "知识库存储" --from 2026-01-01 --to 2026-12-31 --limit 30` 从已发布的日记中查找跨期经历，日期含首尾。用同一标题记录同一主题。latest-in-range 是筛选结果中的最近一条，不能据此断定计划已执行。total 大于返回数时可按月缩小范围。
 - `dream --limit 20` 按入队顺序取最多 20 条，范围为 1 到 100。一次只保留一个待审批次。没有新记录时返回 empty。下一批不会混入当前候选。
@@ -85,7 +87,7 @@ $batch = .\brain.cmd dream | ConvertFrom-Json
 
 ## 可选功能
 
-默认启动时和每 60 分钟整理一批，最多 20 条。普通记录自动写入本地 Git。core、goal、--review、--replaces 和同主题不同内容的 knowledge 先单独暂存，普通记录继续处理。用 inbox 查待办。已有候选时暂停，使用 status、diff、publish 或 discard 处理。设置 BRAIN_INTERVAL_MINUTES 为 0 可关闭，1 到 1440 可调整间隔。宿主关闭期间没有后台进程。
+普通记录即时发布，无需调用 dream 或模型。工作区有未提交修改时会保留待处理记录，不覆盖人工修改。默认在启动时和每 60 分钟重试，最多 20 条。core、goal、--review、--replaces 和同主题不同内容的 knowledge 先单独暂存，普通记录继续处理。用 inbox 查待办。待审候选不阻塞普通记录。基线变动后需放弃旧候选并重新生成和检查差异。设置 BRAIN_INTERVAL_MINUTES 为 0 可关闭定时重试，1 到 1440 可调整间隔。宿主关闭期间没有后台进程。
 
 在本目录运行 `.\install-clients.ps1` 预览 Codex 与 DSH 的全局 AGENTS.md 和 personal-memory Skill 路径。确认启用后加 `-Apply` 并新开会话。已有文件不同会停止，避免覆盖。移动仓库后需检查 Skill 内的绝对路径。
 

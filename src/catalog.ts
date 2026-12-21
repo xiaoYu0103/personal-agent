@@ -67,7 +67,7 @@ export function readMarkdown(root: string, target: string) {
   }
   if (!lstatSync(path).isFile()) throw Error('找不到记忆')
   const p = page(file, readFileSync(path, 'utf8'))
-  if (file === core && !id) return p.body.match(section)?.[0] ?? '暂无目录，请用 memory_search 查找'
+  if (file === core && !id) return p.body.match(section)?.[0] ?? '暂无目录，请直接查阅记忆文件'
   if (id === 'note') {
     const note = facts({ pages: new Map([[p.id, p]]) }, [], true).find((row) => row.status === 'note')
     if (!note?.text) throw Error('没有手写段落')

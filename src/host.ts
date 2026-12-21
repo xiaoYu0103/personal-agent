@@ -3,7 +3,8 @@ import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
-import { endpoint } from './paths.js'
+import { snapshot } from './snapshot.js'
+import { vault, endpoint } from './paths.js'
 
 export const name = 'personal-host'
 export const inject = ['personalMemory']
@@ -28,7 +29,7 @@ export function apply(ctx: Context) {
     const server = createServer(async (req, res) => {
       if (
         req.method !== 'POST' ||
-        req.url !== '/' ||
+        (req.url !== '/' && req.url !== '/snapshot') ||
         req.headers.origin ||
         req.headers.authorization !== 'Bearer ' + token
       ) {
@@ -45,7 +46,10 @@ export function apply(ctx: Context) {
           if (size > 65536) throw Error('请求过大')
           chunks.push(part)
         }
-        const result = await memory.run(JSON.parse(Buffer.concat(chunks).toString()))
+        const result =
+          req.url === '/snapshot'
+            ? snapshot(vault)
+            : await memory.run(JSON.parse(Buffer.concat(chunks).toString()))
         const notices = memory.alerts()
         if (notices.length && notices.join('。') !== lastAlert)
           res.setHeader('x-brain-attention', encodeURIComponent(notices.join('。')))

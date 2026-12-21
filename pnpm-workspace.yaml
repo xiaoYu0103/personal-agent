@@ -1,0 +1,5 @@
+# The browser bundle needs no native codecs. esbuild uses its platform package.
+allowBuilds:
+  '@mongodb-js/zstd': false
+  esbuild: false
+  node-liblzma: false

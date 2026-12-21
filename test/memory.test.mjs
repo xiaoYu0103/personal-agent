@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   mkdtempSync,
   rmSync,
@@ -44,7 +44,7 @@ function fixture(t, route) {
 
 test('pending recall, idempotency, frozen batches, linked summaries, version chain', (t) => {
   const { run, record, restart, git } = fixture(t)
-  const opts = { kind: 'knowledge', title: '资料库', tag: '设计' }
+  const opts = { review: true, kind: 'knowledge', title: '资料库', tag: '设计' }
   const a = record('id1', opts)
   assert.equal(record('id1', opts).duplicate, true)
   assert.throws(() => record('id1'), /幂等/)
@@ -53,7 +53,7 @@ test('pending recall, idempotency, frozen batches, linked summaries, version cha
   assert.match(run('diff', first.id), /Markdown/)
   assert.equal(git('rev-parse', 'HEAD'), first.base)
   assert.equal(git('status', '--porcelain'), '')
-  record('id2', { date: '2026-12-22' })
+  record('id2', { review: true, date: '2026-12-22' })
   restart()
   assert.equal(run('dream').id, first.id)
   assert.equal(run('status').pending, 1)
@@ -78,8 +78,8 @@ test('pending recall, idempotency, frozen batches, linked summaries, version cha
 
 test('staged human edits survive a rejected publication, discard requeues only the batch', (t) => {
   const { record, run, git, vault } = fixture(t)
-  record('1')
-  record('2')
+  record('1', { review: true })
+  record('2', { review: true })
   const batch = run('dream', '', { limit: '1' })
   assert.equal(run('status').pending, 1)
   writeFileSync(join(vault, 'MEMORY.md'), '# 人工修改\n')
@@ -93,7 +93,7 @@ test('staged human edits survive a rejected publication, discard requeues only t
 
 test('recovers Git publication after interruption, rebuilds index, handles manual changes', (t) => {
   const { record, run, git, vault, restart, home } = fixture(t)
-  record('1')
+  record('1', { review: true })
   const b = run('dream')
   git('merge', '--ff-only', b.output)
   restart()
@@ -137,7 +137,7 @@ test('DSH model suggestions are optional, charged once, isolated and reviewable'
       },
     },
   })
-  record('a')
+  record('a', { review: true })
   const b = run('dream')
   assert.equal(calls, 0)
   const result = await run('reflect', b.id)
@@ -158,14 +158,14 @@ test('oversized reservation rejects before calling the provider', async (t) => {
     inputRate: 1000000,
     outputRate: 1000000,
   })
-  record('b')
+  record('b', { review: true })
   await assert.rejects(run('reflect', run('dream').id), /预算/)
   assert.equal(run('status').budget.costCNY, 0)
 })
 
 test('append into existing topics preserves custom metadata and dates, never overwrites unrelated commits', (t) => {
   const { run, record, git, vault } = fixture(t)
-  const opt = { kind: 'episode', title: '项目A' }
+  const opt = { review: true, kind: 'episode', title: '项目A' }
   record('a', opt)
   run('publish', run('dream').id)
   const topic = join(vault, 'episodes', readdirSync(join(vault, 'episodes'))[0])
@@ -194,9 +194,12 @@ test('append into existing topics preserves custom metadata and dates, never ove
   assert.equal(run('week', '2026-12-18').entries.length, 2)
 })
 test('offline catch-up survives restart and preserves decisions across weeks', (t) => {
-  const { record, run, restart, tick } = fixture(t)
+  const { record, run, restart, tick, vault } = fixture(t)
+  const manual = join(vault, 'manual.txt')
+  writeFileSync(manual, 'local')
   const old = record('old', { title: '存储', tag: '架构' })
   record('other', { title: '日常' })
+  unlinkSync(manual)
   restart()
   assert.equal(tick(), 'published')
   const next = run('remember', '改用 SQLite 作为索引', {
@@ -206,7 +209,7 @@ test('offline catch-up survives restart and preserves decisions across weeks', (
     title: '存储',
     tag: '架构',
   })
-  assert.equal(tick(), 'published')
+  assert.equal(next.status, 'published')
   assert.equal(tick(), 'empty')
   const view = run('history', '', { tag: '架构' })
   assert.deepEqual(
@@ -228,8 +231,8 @@ test('offline catch-up survives restart and preserves decisions across weeks', (
   run('discard', draft)
   assert.equal(tick(), 'waiting')
   assert.equal(run('status').held, 1)
-  record('ordinary')
-  assert.equal(tick(), 'published')
+  assert.equal(record('ordinary').status, 'published')
+  assert.equal(tick(), 'waiting')
   assert.equal(run('dream').members.length, 1)
 })
 
@@ -259,7 +262,7 @@ test('Ark uses fixed endpoint, records usage and keeps unapproved output in the 
       usage: { prompt_tokens: 50, completion_tokens: 15 },
     })
   })
-  record('first')
+  record('first', { review: true })
   const b = run('dream')
   assert.equal(tick(), 'waiting')
   assert.equal(calls, 0)
@@ -268,7 +271,7 @@ test('Ark uses fixed endpoint, records usage and keeps unapproved output in the 
   assert.equal(run('recall', '待核实的总结').hits.length, 0)
   run('publish', b.id)
   assert.deepEqual(run('read', run('recall', '待核实的总结').hits[0].id).entries, b.members)
-  record('second')
+  record('second', { review: true })
   const second = run('dream')
   await assert.rejects(run('reflect', second.id), /HTTP 401$/)
   assert.equal(run('status').budget.uncertain, 1)
@@ -303,8 +306,8 @@ test('review holds do not stall ordinary entries and replacements keep dated evi
   tick()
   const change = run('remember', '改用 SQLite', { ...opts, key: 'next', replaces: old.id })
   assert.ok(change.reviewRequired)
-  run('remember', '普通事件', { key: 'ordinary' })
-  assert.equal(tick(), 'published')
+  assert.equal(run('remember', '普通事件', { key: 'ordinary' }).status, 'published')
+  assert.equal(tick(), 'waiting')
   assert.equal(run('status').held, 1)
   assert.equal(run('recall', 'MySQL').hits[0].id, old.id)
   run('publish', run('dream').id)
@@ -337,7 +340,7 @@ test('withdrawal requires publication and removes generated views, stale preview
 
 test('draft suggestions cannot introduce foreign references or send twice', (t) => {
   const { run, record } = fixture(t)
-  const entry = record('candidate')
+  const entry = record('candidate', { review: true })
   const key = run('dream').id
   const { preview } = run('plan-dream', '', { key })
   assert.throws(() => run('reserve-dream', '', { key, preview: 'invalid' }), /改变/)
@@ -349,7 +352,7 @@ test('draft suggestions cannot introduce foreign references or send twice', (t) 
   assert.equal(run('status').draft, key)
 })
 
-test('agent sees a Markdown directory, then only the selected section, with no arbitrary file access', (t) => {
+test('legacy browse sees a Markdown directory, then only the selected section, with no arbitrary file access', (t) => {
   const { run, tick, vault, record } = fixture(t)
   const e = record('private', { title: '格式选择', kind: 'knowledge' })
   run('remember', '同日无关内容', { key: 'other', date: '2026-12-18', title: '另一主题' })
@@ -426,3 +429,88 @@ test('budget warning appears at 80 percent and leaves records searchable', (t) =
   record('still-free')
   assert.equal(run('recall', 'Markdown').hits.length, 1)
 })
+
+test('ordinary entries publish independently of a review, while a stale draft requires rebuilding', (t) => {
+  const { record, run, git, restart } = fixture(t)
+  const held = record('held', { review: true })
+  const draft = run('dream')
+  const item = record('next', { kind: 'episode', title: '已完成', input: '立即可见' })
+  assert.equal(item.status, 'published')
+  assert.equal(item.version, git('rev-parse', 'HEAD'))
+  assert.deepEqual(run('review', '2026-12-18').entries, [item.id])
+  assert.equal(run('history', '立即可见').total, 1)
+  assert.equal(run('status').draft, draft.id)
+  assert.equal(run('status').pending, 0)
+  assert.throws(() => run('publish', draft.id), /版本/)
+  assert.equal(record('held', { review: true }).status, 'review')
+  run('discard', draft.id)
+  restart()
+  assert.equal(record('held', { review: true }).status, 'review')
+  const rebuilt = run('dream')
+  assert.deepEqual(rebuilt.members, [held.id])
+  run('publish', rebuilt.id)
+  assert.equal(record('held', { review: true }).status, 'published')
+  assert.deepEqual(run('review', '2026-12-18').entries, [item.id, held.id])
+  assert.equal(git('rev-list', '--count', 'HEAD'), '3')
+})
+
+test('dirty worktree keeps the event pending until a same-key retry, without staging human edits', (t) => {
+  const { record, run, git, vault, restart } = fixture(t)
+  const path = join(vault, 'MEMORY.md')
+  const before = readFileSync(path, 'utf8')
+  writeFileSync(path, '# 本机手写内容\n')
+  git('add', 'MEMORY.md')
+  const pending = record('delayed')
+  assert.equal(pending.status, 'pending')
+  assert.equal(run('status').pending, 1)
+  assert.equal(run('recall', 'Markdown').hits[0].id, pending.id)
+  assert.match(git('diff', '--cached'), /本机手写内容/)
+  assert.equal(git('rev-list', '--count', 'HEAD'), '1')
+  writeFileSync(path, before)
+  git('add', 'MEMORY.md')
+  restart()
+  const done = record('delayed')
+  assert.equal(done.id, pending.id)
+  assert.equal(done.duplicate, true)
+  assert.equal(done.status, 'published')
+  assert.equal(record('delayed').version, done.version)
+  assert.equal(git('rev-list', '--count', 'HEAD'), '2')
+})
+
+for (const phase of ['before', 'after'])
+  test('recovers an interrupted ordinary publication ' + phase + ' Git fast-forward', (t) => {
+    const { home, vault, run, record, restart, tick, git } = fixture(t)
+    restart(() => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+      import {Memory} from './dist/memory.js'
+      import {Versions} from './dist/git.js'
+      const publish=Versions.prototype.publish
+      Versions.prototype.publish=function(...args){
+        if(process.argv[3]==='after')publish.apply(this,args)
+        process.exit(77)
+      }
+      const m=new Memory(process.argv[1],process.argv[2])
+      m.run({command:'remember',input:'选用 Markdown 管理记忆',key:'crash',source:'codex:1',date:'2026-12-18'})
+    `,
+          home,
+          vault,
+          phase,
+        ],
+        { encoding: 'utf8', timeout: 10000 },
+      )
+      assert.equal(result.status, 77, result.stderr)
+    })
+    assert.equal(run('status').pending, phase === 'before' ? 1 : 0)
+    tick()
+    const done = record('crash')
+    assert.equal(done.duplicate, true)
+    assert.equal(done.status, 'published')
+    assert.deepEqual(run('review', '2026-12-18').entries, [done.id])
+    assert.equal(git('rev-list', '--count', 'HEAD'), '2')
+    assert.equal(run('status').draft, null)
+  })

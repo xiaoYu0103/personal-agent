@@ -13,7 +13,7 @@ const rows = db
     'SELECT i.id,i.recorded,i.payload,h.id AS held,b.status FROM inbox i LEFT JOIN batches b ON b.id=i.batch LEFT JOIN held h ON h.id=i.id',
   )
   .all()
-const pending = rows.filter((r) => !r.status || r.status === 'draft')
+const pending = rows.filter((r) => !r.status || r.status === 'draft' || r.status === 'publishing')
 const meta = new Map(rows.map((r) => [r.id, r]))
 const events = facts(
   lib,
@@ -29,7 +29,7 @@ const events = facts(
       text,
       date,
       recorded: row?.recorded,
-      state: row?.held || row?.status === 'draft' ? 'review' : status,
+      state: status === 'pending' && (row?.held || row?.status === 'draft') ? 'review' : status,
     }
   })
   .sort((a, b) => (b.recorded || b.date).localeCompare(a.recorded || a.date))

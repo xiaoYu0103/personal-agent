@@ -63,6 +63,7 @@ try {
       '用 Markdown 保存决定',
       '--key',
       'demo',
+      '--review',
       '--source',
       'codex:abc',
       '--date',
@@ -85,7 +86,7 @@ try {
     assert.match(cli('review', '2026-12-18').body, /Markdown/)
     assert.equal(cli('dream').status, 'empty')
     assert.equal(cli('status').budget.costCNY, 0)
-    cli(
+    const immediate = cli(
       'remember',
       '第二周保留 Markdown',
       '--source',
@@ -95,6 +96,8 @@ try {
       '--date',
       '2026-12-28',
     )
+    assert.equal(immediate.status, 'published')
+    assert.equal(cli('status').version, immediate.version)
   })
   env.BRAIN_INTERVAL_MINUTES = '60'
   await withHost(() => {
