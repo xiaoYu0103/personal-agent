@@ -132,6 +132,8 @@ async function isolatedPlan(
   }
 }
 
+class DreamTimeout extends Error {}
+
 function askPlan(
   prompt: string,
   session?: {
@@ -225,7 +227,8 @@ function askPlan(
         env,
         input: prompt,
         encoding: 'utf8',
-        timeout: 120000,
+        // Leave time for validation before the 270s service timeout and 300s lease.
+        timeout: changes ? 240000 : 120000,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         maxBuffer: 4 * 1024 * 1024,
@@ -241,6 +244,8 @@ function askPlan(
       console.error('Agent Plan 暂时不可用，本次改用 DeepSeek 官方 API')
       run = invoke(true)
     }
+    if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' && changes)
+      throw new DreamTimeout('Dreaming 超过 240 秒，未生成候选，整理进度保持不变')
     if (run.status !== 0) throw Error('DSH failed')
     answer = run.stdout.trim()
     if (work && view && trace) {
@@ -250,7 +255,8 @@ function askPlan(
       if (changes) Object.assign(changes, diff)
       else if (Object.keys(diff).length) throw Error('只读工作区被改变')
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof DreamTimeout) throw error
     if (backup) throw Error('DeepSeek 备用请求失败，请检查密钥、预算与服务状态。')
     throw Error('Agent Plan 请求失败，请检查套餐密钥、额度和 DSH 安装。未切换到平台 API。')
   }
