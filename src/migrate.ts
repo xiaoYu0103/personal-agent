@@ -9,7 +9,7 @@ import { page, hash, render } from './library.js'
 import { blocks, parseBlock } from './history.js'
 import { layer } from './layers.js'
 
-function readTree(dir: string, revision: string) {
+function readTree(dir: string, revision: string, markers?: string[]) {
   const git = (...args: string[]) =>
     execFileSync('git', ['--no-replace-objects', '--git-dir=.git', ...args], {
       cwd: dir,
@@ -19,6 +19,12 @@ function readTree(dir: string, revision: string) {
     })
   const files = new Map<string, string>()
   for (const line of git('ls-tree', '-rz', revision).split('\0')) {
+    const marker =
+      /^100(?:644|755) blob ([a-f0-9]+)\t((?:episodes|semantic|goals|reviews)\/\.gitkeep)$/.exec(line)
+    if (markers && marker) {
+      if (git('cat-file', '-s', marker[1]).trim() !== '0') throw Error('旧目录占位符非空，请人工核对')
+      markers.push(marker[2])
+    }
     if (!line.endsWith('.md')) continue
     const m = /^100(?:644|755) blob ([a-f0-9]+)\t([^\x00-\x1f\\:]+)$/.exec(line)
     if (!m) throw Error('存在非常规 Markdown 路径，需人工核对')
@@ -71,9 +77,14 @@ export function migrate(home: string, vault: string, apply?: string) {
       )
       .all()
     const published = new Set(rows.filter((r) => r.status === 'published').map((r) => String(r.id)))
-    const files = readTree(vault, base)
+    const markers: string[] = []
+    const files = readTree(vault, base, markers)
     const edits = new Map<string, string | null>()
     const mapping: Record<string, string> = Object.create(null)
+    for (const file of markers) {
+      edits.set(file, null)
+      mapping[file] = 'removed-empty-marker'
+    }
     // A moved journal is still a primary source. Never infer this from a title.
     for (const [file, text] of files) {
       if (layer(file)) continue

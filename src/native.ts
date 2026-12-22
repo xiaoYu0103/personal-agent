@@ -89,7 +89,9 @@ function profile(dir: string, dream: boolean) {
   ]
   for (const p of ['/bin', '/lib', '/lib64', '/usr/bin', '/usr/lib', '/usr/lib64', '/usr/share'])
     if (existsSync(p)) args.push('--ro-bind', p, p)
-  args.push('--ro-bind', root, root, '--bind', temp, temp)
+  // Ubuntu's awk is an alternatives link. Mount only the resolved executable.
+  args.push('--ro-bind', realpathSync('/usr/bin/awk'), '/tools/awk')
+  args.push('--tmpfs', dir, '--ro-bind', root, root, '--bind', temp, temp, '--remount-ro', dir)
   if (dream) {
     for (const name of ['notes', 'wiki', 'MEMORY.md']) {
       const path = join(root, name)
@@ -98,7 +100,7 @@ function profile(dir: string, dream: boolean) {
     const imported = join(root, 'notes/imported')
     args.push('--ro-bind', imported, imported)
   }
-  return { args, env: { ...common, PATH: path, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }
+  return { args, env: { ...common, PATH: '/tools:' + path, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } }
 }
 
 export async function bash(

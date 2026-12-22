@@ -136,6 +136,7 @@ test('offline migration checks fingerprint, preserves all distinct IDs, hand edi
   const journal = join(vault, 'journal/2026/12/21.md')
   const original = readFileSync(journal, 'utf8')
   mkdirSync(join(vault, 'episodes'))
+  writeFileSync(join(vault, 'episodes/.gitkeep'), '')
   const topic = join(vault, 'episodes/one.md')
   writeFileSync(
     topic,
@@ -157,6 +158,7 @@ test('offline migration checks fingerprint, preserves all distinct IDs, hand edi
   assert.equal(migrate(home, vault).status, 'unchanged')
   assert.equal(readFileSync(journal, 'utf8'), original)
   assert(!existsSync(topic))
+  assert(!existsSync(join(vault, 'episodes')))
   reopen()
   assert.equal(run('status').held, 1)
   assert.equal(run('read', a.id).text, run('read', b.id).text)
