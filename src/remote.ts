@@ -78,7 +78,6 @@ const commands = new Set([
   'status',
   'remember',
   'ask',
-  'catalog',
   'recall',
   'history',
   'read',
@@ -87,7 +86,7 @@ const commands = new Set([
   'plan-review',
 ])
 export function authorize(command: string, options: Record<string, unknown>, input: string) {
-  if (!commands.has(command)) throw Error('操作未授权')
+  if (options.scheduled || !commands.has(command)) throw Error('操作未授权')
   if (command === 'read' && !/^exp_[a-f0-9-]{36}$/.test(input)) throw Error('仅允许按经历 ID 读取')
   if (
     command === 'remember' &&

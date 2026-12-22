@@ -1,72 +1,141 @@
+/** Use the pinned Harness's own tool schemas, rendering, edits and stale guards.
+ * Restrict their local providers before registration. Never enable unrestricted
+ * profile tools alongside these scoped instances. */
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { endpoint } from './paths.js'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { createRequire } from 'node:module'
+import { bash } from './native.js'
+import { scoped } from './workspace.js'
+import { evidence } from './evidence.js'
 import type { Snapshot } from './snapshot.js'
 
 export const name = 'personal-markdown-reader'
-export const inject = ['tools']
-
-async function published(signal: AbortSignal): Promise<Snapshot> {
-  const { port, token } = JSON.parse(readFileSync(endpoint, 'utf8'))
-  const r = await fetch('http://127.0.0.1:' + port + '/snapshot', {
-    method: 'POST',
-    redirect: 'error',
-    signal,
-    headers: { Authorization: 'Bearer ' + token },
-  })
-  if (!r.ok) throw Error('无法读取已发布的记忆快照')
-  return (await r.json()) as Snapshot
+export const inject = ['tools', 'systemPrompt', 'fs']
+type Execution = { host?: unknown; signal: AbortSignal }
+type Args = {
+  file_path: string
+  command: string
+  workdir?: string
+  timeoutMs?: number
+  signal?: AbortSignal
 }
-
-export function runShell(snapshot: Snapshot, command: string) {
-  const worker = fileURLToPath(new URL('./shell-worker.mjs', import.meta.url))
-  const result = spawnSync(
-    process.execPath,
-    ['--max-old-space-size=256', '--permission', '--allow-fs-read=' + worker, worker],
-    {
-      input: JSON.stringify({ ...snapshot, command }),
-      env: { TZ: process.env.TZ },
-      timeout: 10000,
-      killSignal: 'SIGKILL',
-      encoding: 'utf8',
-      windowsHide: true,
-    },
-  )
-  if (result.status !== 0) throw Error('隔离 Shell 执行失败或超时')
-  return JSON.parse(result.stdout) as { text: string; exitCode: number; sources: string[] }
+type NativeTool = {
+  name: string
+  execute: (
+    args: Args,
+    exec: Execution,
+  ) => Promise<{
+    lines?: { text: string }[]
+    stdout?: { text: string }
+    exitCode?: number
+  }>
 }
-
+type Target = { targetKey: string }
+type Backend = {
+  resolve: (path: string) => Promise<Target>
+  processPath: (t: Target) => string
+  stat: Function
+  readText: Function
+  streamText: Function
+  writeText: Function
+  editText: Function
+}
 export function apply(ctx: Context) {
-  let data: Promise<Snapshot> | undefined
-  ctx.tools.register(
-    defineTool({
-      name: 'memory_bash',
-      description:
-        '在只读的 /brain 记忆快照执行 Bash，支持 ls、tree、cat、rg、grep、find、head、tail、sed、awk、管道等。每次从 /brain 开始。无网络和宿主机访问。',
-      parameters: { command: { type: 'string', required: true, description: 'Bash 命令' } },
-      output: {
-        schema: { type: 'string' },
-        render: (_args, value) => [{ type: 'text', text: value }],
-      },
-      async execute({ command }, exec) {
-        const view = await (data ??= published(exec.signal))
-        const { text, exitCode, sources } = runShell(view, command)
-        process.stderr.write(
-          'BRAIN_TRACE ' +
-            JSON.stringify({
-              command: 'bash',
-              input: command,
-              revision: view.revision,
-              exitCode,
-              sources,
-            }) +
-            '\n',
-        )
-        return text + '\n[exit ' + exitCode + ']'
-      },
+  const dir = process.env.BRAIN_WORKSPACE!
+  const root = join(dir, 'memory')
+  const dream = process.env.BRAIN_DREAM_REVISION !== undefined
+  const { files, revision } = JSON.parse(readFileSync(join(dir, 'snapshot.json'), 'utf8')) as Snapshot
+  if (dream && revision !== process.env.BRAIN_DREAM_REVISION) throw Error('整理基线变化')
+  const native = createRequire(process.argv[1])
+  const backend = (ctx as unknown as { fs: Backend }).fs
+  const policy = { mode: 'workspace-write', workspaceRoot: root }
+  const fs = {
+    async resolve(path: string) {
+      const file = scoped(root, path)
+      const target = await backend.resolve(file)
+      if (target.targetKey !== file) throw Error('文件路径不匹配')
+      return target
+    },
+    processPath: (t: Target) => backend.processPath(t),
+    stat: backend.stat.bind(backend),
+    readText: backend.readText.bind(backend),
+    streamText: backend.streamText.bind(backend),
+    ...Object.fromEntries(
+      ['writeText', 'editText'].map((method) => [
+        method,
+        (t: Target, data: unknown, intent: unknown, signal: AbortSignal) => {
+          if (!dream) throw Error('问答只读')
+          scoped(root, t.targetKey, true)
+          return backend[method as 'writeText' | 'editText'](t, data, intent, signal, policy)
+        },
+      ]),
+    ),
+  }
+  const shell = {
+    resolve: (request: Args) => ({ ...request, workdir: request.workdir ?? root }),
+    execute: (spec: Args) => ({
+      result: () => bash(dir, dream, spec.command, spec.workdir, spec.timeoutMs, spec.signal),
     }),
-  )
+  }
+  let tail = Promise.resolve()
+  const tools = {
+    register(tool: NativeTool) {
+      if (!['read', 'bash', ...(dream ? ['write', 'edit'] : [])].includes(tool.name))
+        throw Error('工具配置越界')
+      const registry = (ctx as unknown as { tools: { register: (tool: NativeTool) => unknown } }).tools
+      return registry.register({
+        ...tool,
+        execute(args, exec) {
+          const next = tail.then(async () => {
+            if (exec.host !== undefined || exec.signal.aborted) throw Error('拒绝外部执行或取消的请求')
+            const result = await tool.execute(args, exec)
+            const file = tool.name === 'read' ? relative(root, scoped(root, args.file_path)) : undefined
+            const text = result.lines?.map((x) => x.text).join('\n') ?? result.stdout?.text ?? ''
+            const { sources, covered } = evidence(files, text, file)
+            appendFileSync(
+              join(dir, 'trace'),
+              JSON.stringify({
+                command: tool.name,
+                input: args.command ?? args.file_path,
+                revision,
+                exitCode: result.exitCode ?? 0,
+                sources,
+                ...(dream ? { covered } : {}),
+              }) + '\n',
+            )
+            return result
+          })
+          tail = next.then(
+            () => {},
+            () => {},
+          )
+          return next
+        },
+      })
+    },
+  }
+  const scope = {
+    tools,
+    fs,
+    shell,
+    shellEnv: { collect: () => ({}) },
+    workingDirectory: { ensure: async () => root },
+    systemPrompt: (ctx as unknown as { systemPrompt: unknown }).systemPrompt,
+    inject: () => {},
+    emit: ctx.emit.bind(ctx),
+    waterfall: ctx.waterfall.bind(ctx),
+  }
+  native('@deepseek-ai/dsh-tool-bash').apply(scope, { enableRunInBackground: false })
+  native('@deepseek-ai/dsh-tool-fs').apply(scope, {
+    read: true,
+    readImage: false,
+    write: dream,
+    edit: dream,
+    applyPatch: false,
+    readLimit: 2000,
+    readMaxLineLength: 8192,
+    readMaxBytes: 48000,
+    readStreamMinSize: 65536,
+  })
 }

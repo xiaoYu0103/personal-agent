@@ -1,8 +1,12 @@
 # V1 实施路线
 
+> 历史文档，仅描述 V1。新实现见[四层架构与迁移](MEMORY-REFACTOR.md)。
+
 [产品需求](PRD.md) · [技术架构](ARCHITECTURE.md)
 
 **本地 V1 由独立 DSH 会话按需读取 Markdown。** 最新验证以[验收记录](V1-AUDIT.md)为准。 验证使用合成数据和隔离记忆库。
+
+后续工作参见[已采纳的设计准则](MEMORY-PRINCIPLES.md)与[四层架构与迁移](MEMORY-REFACTOR.md)。下文保留 V1 路线与历史验证记录。
 
 ## 首轮验证结果
 

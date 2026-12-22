@@ -2,7 +2,7 @@
 /** Thin local client. Input text can be piped without appearing in shell history. */
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { ask, planReview, consolidate } from './plan.js'
+import { ask, planReview, dreaming } from './plan.js'
 import { endpoint } from './paths.js'
 
 import { authorize, forward, remoteEnabled, incoming } from './remote.js'
@@ -39,6 +39,7 @@ async function main() {
       title: { type: 'string' },
       related: { type: 'string' },
       send: { type: 'string' },
+      scheduled: { type: 'boolean' },
 
       replaces: { type: 'string' },
       review: { type: 'boolean' },
@@ -51,13 +52,13 @@ async function main() {
       [
         'brain remember [text] --key ID [--date YYYY-MM-DD] [--source REF] [--tag TAG]',
         '  [--kind journal|episode|knowledge|goal|core] [--title TITLE] [--related ID] [--replaces exp_ID] [--review]',
-        'brain ask "question" | catalog',
+        'brain ask "question"',
         'brain recall [query] [--date DAY] [--from DAY] [--to DAY] [--tag TAG] [--limit N]',
-        'brain inbox | withdraw exp_ID | plan-dream BATCH [--send PREVIEW]',
+        'brain inbox | withdraw exp_ID | dream [--send PREVIEW]',
         'brain history [query] [--from DAY] [--to DAY] [--tag TAG] [--limit N]',
         'brain plan-review [query] [--from DAY] [--to DAY] [--tag TAG] [--limit N] [--send PREVIEW]',
         'brain read ID | review YYYY-MM-DD | week YYYY-MM-DD | reindex',
-        'brain dream [--limit N] | diff ID | reflect ID | publish ID | discard ID | batches | status',
+        'brain stage [--limit N] | diff ID | reflect ID | publish ID | discard ID | batches | status',
       ].join('\n'),
     )
     return
@@ -65,6 +66,15 @@ async function main() {
   let input = rest.join(' ')
   if (['remember', 'ask'].includes(command) && !input && !process.stdin.isTTY)
     input = (remote?.input ?? readFileSync(0, 'utf8')).trim()
+  if (
+    values.scheduled &&
+    (device ||
+      remoteEnabled() ||
+      command !== 'dream' ||
+      values.send ||
+      process.env.BRAIN_DREAM_AUTO !== '1')
+  )
+    throw Error('未授权自动整理')
   if (remote) {
     authorize(command, values, input)
     operation = command
@@ -78,21 +88,12 @@ async function main() {
     authorize(command, values, input)
     return forward(argv, rest.length ? '' : input)
   }
-  if (command === 'ask') {
-    if (Object.keys(values).length) throw Error('ask 仅接受独立问题')
-    console.log(JSON.stringify(ask(input), null, 2))
-    return
-  }
   const plan = command === 'plan-review'
   if (plan && (values.date || (!input.trim() && !values.tag && !values.from && !values.to)))
     throw Error('请用主题、--tag 或 --from/--to 限定复盘范围')
-  const dream = command === 'plan-dream'
-  if (values.send && !plan && !dream) throw Error('--send 仅用于 plan-review 或 plan-dream')
-  if (dream) {
-    values.key = input
-    input = ''
-  }
-  if (['reserve-dream', 'attach-dream'].includes(command)) throw Error('请使用 plan-dream')
+  const dream = command === 'dream'
+  if (values.send && !plan && !dream) throw Error('--send 仅用于 plan-review 或 dream')
+  if (command.startsWith('dream-') || command === 'context') throw Error('内部操作')
   let host: { port: number; token: string }
   try {
     host = JSON.parse(readFileSync(endpoint, 'utf8'))
@@ -113,14 +114,52 @@ async function main() {
     if (!response.ok) throw Error(result.error || '请求失败')
     return result
   }
+  if (command === 'ask') {
+    if (Object.keys(values).length) throw Error('ask 仅接受独立问题')
+    console.log(
+      JSON.stringify(
+        await ask(
+          input,
+          process.env.BRAIN_INJECT_CONTEXT === '1'
+            ? ((await request({ command: 'context' })) as { revision: string; body: string })
+            : undefined,
+        ),
+        null,
+        2,
+      ),
+    )
+    return
+  }
+  if (dream && values.scheduled) {
+    const p = (await request({ command: 'dream' })) as { preview?: string; status: string }
+    if (!p.preview) {
+      console.log(JSON.stringify({ status: p.status }))
+      return
+    }
+    values.send = p.preview
+  }
   if (dream && values.send) {
     if (!process.env.ARK_API_KEY) throw Error('需要 Agent Plan 专属密钥')
-    const info = { key: values.key, preview: values.send }
-    const preview = await request({ command: 'reserve-dream', ...info })
-    const note = consolidate(preview.records)
-    console.log(
-      JSON.stringify(await request({ command: 'attach-dream', ...info, input: note }), null, 2),
-    )
+    const task = (await request({ command: 'dream-start', preview: values.send })) as {
+      base: string
+      required: string[]
+      files: string[]
+      id: string
+    }
+    try {
+      const { answer, changes } = await dreaming(task)
+      const result = await request({ command: 'dream-result', key: task.id, changes })
+      console.log(
+        JSON.stringify(
+          values.scheduled ? { status: (result as { status: string }).status } : { ...result, answer },
+          null,
+          2,
+        ),
+      )
+    } catch (error) {
+      await request({ command: 'dream-fail', key: task.id }).catch(() => {})
+      throw error
+    }
     return
   }
   const result = await request({ command: plan ? 'history' : command, input, ...values })

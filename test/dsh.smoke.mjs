@@ -70,21 +70,14 @@ try {
       '2026-12-18',
     )
     assert.equal(cli('recall', '决定').hits[0].id, a.id)
-    batch = cli('dream')
+    batch = cli('stage')
     assert.ok(exec('dist/cli.js', 'diff', batch.id).includes('Markdown'))
-    const packet = cli('plan-dream', batch.id)
-    assert.equal(packet.records.length, 1)
-    if (process.env.TEST_AGENT_PLAN === '1') {
-      const amended = cli('plan-dream', batch.id, '--send', packet.preview)
-      assert.notEqual(amended.output, batch.output)
-      assert.match(exec('dist/cli.js', 'diff', batch.id), /模型建议/)
-    }
   })
   await withHost(() => {
     assert.equal(cli('status').draft, batch.id)
     assert.equal(cli('publish', batch.id).status, 'published')
     assert.match(cli('review', '2026-12-18').body, /Markdown/)
-    assert.equal(cli('dream').status, 'empty')
+    assert.equal(cli('stage').status, 'empty')
     assert.equal(cli('status').budget.costCNY, 0)
     const immediate = cli(
       'remember',

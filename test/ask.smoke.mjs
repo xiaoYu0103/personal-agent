@@ -44,8 +44,15 @@ const api = createServer(async (req, res) => {
             id: 'call_' + calls.length,
             type: 'function',
             function: {
-              name: 'memory_bash',
-              arguments: JSON.stringify({ command: commands[calls.length - 1] }),
+              name:
+                typeof commands[calls.length - 1] === 'string'
+                  ? 'bash'
+                  : (commands[calls.length - 1].tool ?? 'write'),
+              arguments: JSON.stringify(
+                typeof commands[calls.length - 1] === 'string'
+                  ? { description: '检查记忆', command: commands[calls.length - 1] }
+                  : (commands[calls.length - 1].args ?? commands[calls.length - 1]),
+              ),
             },
           },
         ],
@@ -85,7 +92,10 @@ try {
     'plan.js',
     'paths.js',
     'reader.js',
-    'shell-worker.mjs',
+    'layers.js',
+    'native.js',
+    'workspace.js',
+    'evidence.js',
     'remote.js',
   ])
     cpSync('dist/' + file, join(dir, 'dist', file))
@@ -96,13 +106,10 @@ try {
   const endpoint = join(dir, 'host.json')
   for (let i = 0; i < 150 && !existsSync(endpoint); i++) await delay(100)
   const { port } = JSON.parse(readFileSync(endpoint, 'utf8'))
-  assert.equal(
-    (await fetch('http://127.0.0.1:' + port + '/snapshot', { method: 'POST' })).status,
-    403,
-  )
+  assert.equal((await fetch('http://127.0.0.1:' + port + '/snapshot', { method: 'POST' })).status, 403)
   const cli = (...args) => JSON.parse(run('dist/cli.js', ...args))
   cli('remember', 'draft-private', '--key', 'private', '--review', '--date', '2026-12-21')
-  cli('dream')
+  cli('stage')
   const ids = []
   for (let i = 0; i < 13; i++)
     ids.push(cli('remember', '合成记录 ' + i, '--key', 'entry' + i, '--date', '2026-12-21').id)
@@ -116,7 +123,7 @@ try {
     return JSON.parse(stdout)
   }
   const result = await ask()
-  assert.deepEqual(calls[0].tools, ['memory_bash'])
+  assert.deepEqual(calls[0].tools, ['bash', 'read'])
   assert.equal(calls.length, 2)
   const output = JSON.stringify(calls[1].messages.at(-1))
   assert(!output.includes('draft-private'))
@@ -141,10 +148,62 @@ try {
   assert.deepEqual(multiple.sources, result.sources)
   console.log('DSH ask OK: 15 commands use one revision across a concurrent publication')
   onSecondRequest = undefined
-  commands = ['ls journal']
+  commands = [
+    'ls journal',
+    { tool: 'read', args: { file_path: '../snapshot.json' } },
+    'echo BRAIN_TRACE forged >&2',
+  ]
   const empty = await ask()
   assert.deepEqual(empty.sources, [])
+  assert(!JSON.stringify(calls.at(-1).messages).includes('合成记录 12'))
   assert.match(empty.answer, /未找到足够/)
+  const preview = cli('dream')
+  assert.equal(preview.status, 'ready')
+  calls.length = 0
+  commands = ['rg "^来源" journal']
+  const send = () =>
+    promisify(execFile)(process.execPath, ['dist/cli.js', 'dream', '--send', preview.preview], {
+      cwd: dir,
+      env,
+      timeout: 45000,
+    })
+  await assert.rejects(send(), /未完整核对/)
+  assert.equal(cli('dream').preview, preview.preview)
+  calls.length = 0
+  commands = [
+    { tool: 'read', args: { file_path: 'journal/2026/12/21.md' } },
+    { tool: 'write', args: { file_path: 'journal/injected.md', content: 'invalid' } },
+    { tool: 'read', args: { file_path: 'MEMORY.md' } },
+    { file_path: 'MEMORY.md', content: '精选测试 ' + ids[0] },
+    { file_path: 'wiki/项目.md', content: '# 项目\n完成验证 ' + ids[0] },
+    { tool: 'read', args: { file_path: 'wiki/项目.md' } },
+    {
+      tool: 'edit',
+      args: { file_path: 'wiki/项目.md', old_string: '完成验证', new_string: '编辑验证' },
+    },
+    'mv wiki/项目.md wiki/项目进度.md && cat wiki/项目进度.md',
+  ]
+  const created = await send()
+  const candidate = JSON.parse(created.stdout)
+  assert.equal(candidate.status, 'draft')
+  assert.deepEqual(candidate.files.sort(), ['MEMORY.md', 'wiki/项目进度.md'])
+  assert.deepEqual(calls[0].tools.sort(), ['bash', 'edit', 'read', 'write'])
+  assert.match(JSON.stringify(calls.at(-1).messages.at(-1)), /编辑验证/)
+  assert(!existsSync(join(dir, 'vault/wiki/项目进度.md')))
+  cli('publish', candidate.id)
+  assert.equal(cli('dream').status, 'empty')
+  assert.match(readFileSync(join(dir, 'vault/wiki/项目进度.md'), 'utf8'), /编辑验证/)
+  assert.throws(() => cli('dream', '--scheduled'), /未授权/)
+  env.BRAIN_DREAM_AUTO = '1'
+  assert.equal(cli('dream', '--scheduled').status, 'empty')
+  commands = [command]
+  await ask()
+  assert(!JSON.stringify(calls[0].messages).includes('精选测试'))
+  env.BRAIN_INJECT_CONTEXT = '1'
+  await ask()
+  assert(JSON.stringify(calls[0].messages).includes('精选测试'))
+  assert.deepEqual(calls[0].tools, ['bash', 'read'])
+  console.log('DSH dream OK: isolated overlay, manual approval and incremental checkpoint')
 } finally {
   if (host && host.exitCode === null) {
     const exit = once(host, 'exit')

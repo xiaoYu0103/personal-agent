@@ -46,7 +46,17 @@ const server = createServer(async (req, res) => {
 })
 try {
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
-  for (const f of ['plan', 'fallback', 'paths', 'reflection', 'ark'])
+  for (const f of [
+    'plan',
+    'workspace',
+    'native',
+    'layers',
+    'evidence',
+    'fallback',
+    'paths',
+    'reflection',
+    'ark',
+  ])
     cpSync('dist/' + f + '.js', join(dir, 'dist', f + '.js'))
   for (const f of ['agent-plan.patch.yml', 'watch.patch.yml', 'fallback.patch.yml']) {
     const patch = readFileSync(f, 'utf8').replace(
@@ -68,7 +78,7 @@ try {
       [
         '--input-type=module',
         '-e',
-        "import {consolidate} from './dist/plan.js';console.log(consolidate([]))",
+        "import {planReview} from './dist/plan.js';const r={total:1,hits:[{title:'demo'}]}; console.log(planReview(r,planReview(r).preview).answer)",
       ],
       { cwd: dir, env, timeout: 45000 },
     )

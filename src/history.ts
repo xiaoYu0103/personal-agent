@@ -1,5 +1,5 @@
 /** Reconstruct events from their journal paragraphs. Copies in rollups never count as independent evidence. */
-import { fresh, type Library, type Entry, type Page } from './library.js'
+import { type Library, type Entry, type Page } from './library.js'
 
 export type Filters = {
   date: string
@@ -25,10 +25,6 @@ type Fact = {
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 export const fingerprint = (e: { title: string; date: string; tag: string; text: string }) =>
   JSON.stringify([e.date, e.tag, e.title, norm(e.text)])
-const journal = (p: Page) =>
-  p.file.startsWith('journal/') ||
-  p.metadata.layer === 'journal' ||
-  (p.dates.length === 1 && p.id === fresh('journal/' + p.dates[0].replaceAll('-', '/') + '.md', '').id)
 export const blocks = (p: Page) => p.body.split(/(?=^## \d{4}-\d\d-\d\d · )/m)
 export function parseBlock(block: string) {
   const head = /^## (\d{4}-\d\d-\d\d) · (.*)\r?\n/.exec(block)
@@ -46,10 +42,10 @@ export function parseBlock(block: string) {
 export function facts(lib: Pick<Library, 'pages'>, pending: Entry[], manual: boolean) {
   const rows: Fact[] = []
   for (const p of lib.pages.values()) {
-    const primary = journal(p)
+    const primary = p.file.startsWith('journal/')
     const free: string[] = []
     for (const block of blocks(p)) {
-      const e = parseBlock(block)
+      const e = primary ? parseBlock(block) : undefined
       if (!e) {
         free.push(block)
         continue

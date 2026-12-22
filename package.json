@@ -22,7 +22,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/prepare-shell.mjs",
+    "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs",
     "brain": "node dist/cli.js"
   },
@@ -34,8 +34,6 @@
     "@deepseek-ai/cordis": "4.2.1",
     "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
     "@types/node": "24",
-    "esbuild": "0.28.2",
-    "just-bash": "3.6.5",
     "prettier": "^3.10.3",
     "typescript": "~5.9.3"
   },

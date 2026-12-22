@@ -1,16 +1,17 @@
+import { snapshot } from './snapshot.js'
 /** Durable inbox, immutable batch membership and Git publication recovery. */
-import { mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, readFileSync } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
-import { catalog, readMarkdown, findMarkdown } from './catalog.js'
+import { Dreams } from './dreams.js'
 import { history, retrieve, facts } from './history.js'
-import { fresh, render, hash } from './library.js'
+
 import { Budget, type Route } from './reflection.js'
 import { Versions } from './git.js'
 import { Library, type Entry } from './library.js'
-import { monday, journalPath, weekPath, organize, withdraw } from './organize.js'
+import { monday, journalPath, journalEdits, withdraw } from './organize.js'
 
 type Batch = {
   id: string
@@ -45,7 +46,7 @@ function readArgs(request: unknown) {
     return value.trim()
   }
   const date = field('date')
-  const limit = Number(field('limit') || (args.command === 'dream' ? 20 : 5))
+  const limit = Number(field('limit') || (args.command === 'stage' ? 20 : 5))
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error('limit 范围 1–100')
   return {
     command: field('command'),
@@ -72,6 +73,7 @@ export class Memory {
   private versions: Versions
   private library: Library
 
+  private dreams: Dreams
   private budget: Budget
   private reflecting = false
   constructor(
@@ -83,11 +85,18 @@ export class Memory {
     const inside = relative(vault, home)
     if (!isAbsolute(inside) && !inside.startsWith('..')) throw Error('运行库不能放入记忆仓库')
     this.versions = new Versions(vault)
+    const contextFile = lstatSync(join(vault, 'MEMORY.md'), { throwIfNoEntry: false })
+    if (contextFile && !contextFile.isFile()) throw Error('MEMORY.md 必须是普通文件')
+    if (
+      ['episodes', 'semantic', 'goals', 'reviews'].some((dir) => existsSync(join(vault, dir))) ||
+      (existsSync(join(vault, 'MEMORY.md')) &&
+        readFileSync(join(vault, 'MEMORY.md'), 'utf8').includes('<!-- brain:begin -->'))
+    )
+      throw Error('检测到旧记忆库，请先离线运行 migrate 并核对清单')
     this.db = new DatabaseSync(join(home, 'runtime.sqlite'))
     this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL')
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS config(vault TEXT PRIMARY KEY);' +
-        'CREATE TABLE IF NOT EXISTS plan_requests(id TEXT PRIMARY KEY,preview TEXT NOT NULL);' +
         'CREATE TABLE IF NOT EXISTS held(id TEXT PRIMARY KEY);' +
         'CREATE TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY, k TEXT UNIQUE, payload TEXT NOT NULL, recorded TEXT NOT NULL, batch TEXT);' +
         'CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY, base TEXT, branch TEXT, output TEXT, status TEXT, members TEXT, created TEXT);' +
@@ -98,6 +107,7 @@ export class Memory {
       .run(realpathSync(vault))
     if (this.db.prepare('SELECT vault FROM config').get()?.vault !== realpathSync(vault))
       throw Error('此运行库已绑定其他记忆仓库')
+    this.dreams = new Dreams(this.db, this.versions)
     this.budget = new Budget(this.db)
     this.library = new Library(vault)
     this.recover()
@@ -222,7 +232,7 @@ export class Memory {
     return { id: entry.id, duplicate: false }
   }
 
-  private dream(limit: number) {
+  private stage(limit: number) {
     const current = this.db.prepare("SELECT id FROM batches WHERE status='draft'").get()
     if (current) return this.getBatch(String(current.id))
     const entries = this.pending(limit)
@@ -234,11 +244,11 @@ export class Memory {
     const branch = this.versions.clean()
     const base = this.versions.head()
     this.library.sync()
-    const changes = organize(this.library, entries)
+    const changes = journalEdits(this.library, entries)
     if (this.versions.clean() !== branch || this.versions.head() !== base)
       throw Error('整理期间版本改变')
     const id = uuid('batch')
-    const output = this.versions.draft(id, base, catalog(this.library, changes))
+    const output = this.versions.draft(id, base, changes)
     const members = entries.map((e) => e.id)
     this.db
       .prepare('INSERT INTO batches VALUES (?,?,?,?,?,?,?)')
@@ -308,72 +318,10 @@ export class Memory {
     return 'published'
   }
 
-  /** A DSH suggestion can only amend the very candidate and sources previewed. */
-  private planCandidate(id: string, action: string, preview: string, note: string) {
-    const b = this.getBatch(id)
-    if (this.reflecting || b.status !== 'draft' || !b.members.length) throw Error('需要空闲的整理候选')
-    if (this.versions.head() !== b.base || this.versions.clean() !== b.branch)
-      throw Error('输入版本已改变')
-    this.library.sync()
-    const entries = this.db
-      .prepare('SELECT payload FROM inbox WHERE batch=? ORDER BY rowid')
-      .all(id)
-      .map((row) => JSON.parse(String(row.payload)) as Entry)
-    const past = facts(this.library, [], false)
-      .filter((r) => entries.some((e) => e.title !== '记录' && e.title === r.title && e.tag === r.tag))
-      .slice(0, 5)
-    const records = [
-      ...entries.map((e) => ({
-        ref: e.id,
-        date: e.date,
-        title: e.title,
-        summary: e.text.slice(0, 600),
-        position: 'candidate',
-      })),
-      ...past.map((r) => ({
-        ref: r.id,
-        date: r.date,
-        title: r.title,
-        summary: r.text.slice(0, 300),
-        position: r.position,
-      })),
-    ]
-    const digest = hash(JSON.stringify({ output: b.output, records }))
-    if (this.db.prepare('SELECT 1 FROM charges WHERE batch=?').get(id))
-      throw Error('此批次已使用平台模型')
-    if (action === 'plan-dream') return { records, preview: digest }
-    if (preview !== digest) throw Error('输入已改变，未使用旧预览')
-    if (action === 'reserve-dream') {
-      if (!this.db.prepare('INSERT OR IGNORE INTO plan_requests VALUES (?,?)').run(id, preview).changes)
-        throw Error('此批次已申请过套餐复盘')
-      return { records }
-    }
-    if (
-      !note ||
-      this.db.prepare('SELECT preview FROM plan_requests WHERE id=?').get(id)?.preview !== preview
-    )
-      throw Error('未申请该复盘')
-    const cited = note.match(/exp_[a-f0-9-]+/g) || []
-    if (!cited.length || cited.some((ref) => !records.some((r) => r.ref === ref)))
-      throw Error('复盘没有可核实的引用，保留候选')
-    const edits = organize(this.library, entries)
-    const path = 'reviews/' + id + '.md'
-    const page = fresh(path, '批次复盘（模型建议，待核实）')
-    page.entries = records.map((r) => r.ref)
-    page.dates = [...new Set(records.map((r) => r.date))]
-    page.related = [...new Set(past.map((r) => r.page))]
-    page.body += '\n\n> ' + note.split(/\r?\n/).join('\n> ')
-    edits.set(path, render(page))
-    const output = this.versions.draft(id, b.base, catalog(this.library, edits))
-    this.db.prepare('UPDATE batches SET output=? WHERE id=?').run(output, id)
-    return this.getBatch(id)
-  }
   private async reflect(id: string) {
     if (!this.route) throw Error('模型未启用')
     const b = this.getBatch(id)
     if (!b.members.length) throw Error('撤回批次不能复盘')
-    if (this.db.prepare('SELECT 1 FROM plan_requests WHERE id=?').get(id))
-      throw Error('此批次已使用套餐')
     if (b.status !== 'draft' || this.reflecting) throw Error('仅允许整理空闲的候选批次')
     this.reflecting = true
     try {
@@ -388,28 +336,7 @@ export class Memory {
       if (this.versions.head() !== b.base || this.versions.clean() !== b.branch)
         throw Error('输入版本已改变')
       const answer = await this.budget.reflect(id, this.route, entries, refs)
-      const edits = organize(this.library, entries)
-      const path = 'reviews/' + id + '.md'
-      const review = fresh(path, '批次复盘（模型建议，待核实）')
-      review.entries = b.members
-      review.dates = [...new Set(entries.map((e) => e.date))]
-      review.related = refs.map((r) => r.id)
-      review.body =
-        '# 批次复盘（模型建议，待核实）\n\n> ' +
-        answer.split(/\r?\n/).join('\n> ') +
-        '\n\n依据 ' +
-        entries.map((e) => e.id).join(' · ') +
-        '\n'
-      edits.set(path, render(review))
-      if (
-        this.versions.head() !== b.base ||
-        this.versions.clean() !== b.branch ||
-        this.getBatch(id).status !== 'draft'
-      )
-        throw Error('状态变化，未替换候选')
-      const output = this.versions.draft(id, b.base, catalog(this.library, edits))
-      this.db.prepare('UPDATE batches SET output=? WHERE id=?').run(output, id)
-      return { id, output, budget: this.budget.report() }
+      return { id, answer, budget: this.budget.report() }
     } finally {
       this.reflecting = false
     }
@@ -451,21 +378,28 @@ export class Memory {
       case 'remember':
         if (args.related || args.replaces) this.library.sync()
         return this.save(args)
+      case 'stage':
+        return this.atomic(() => this.stage(limit))
+      case 'context': {
+        const view = snapshot(this.library.root)
+        const body = view.files['MEMORY.md'] ?? ''
+        if (body.length > 4000) throw Error('精选上下文过长，请先精简')
+        return { revision: view.revision, body }
+      }
       case 'dream':
-        return this.atomic(() => this.dream(limit))
-      case 'plan-dream':
-      case 'reserve-dream':
-      case 'attach-dream':
-        return this.planCandidate(args.key, command, args.preview, input)
+        return this.dreams.preview()
+      case 'dream-start':
+        return this.dreams.start(args.preview)
+      case 'dream-result':
+        return this.dreams.finish(args.key, (request as { changes: unknown }).changes)
+      case 'dream-fail':
+        return this.dreams.cancel(args.key)
       case 'inbox':
         return this.db
           .prepare(
             "SELECT inbox.id,json_extract(payload,'$.title') AS title,held.id IS NOT NULL AS held FROM inbox LEFT JOIN held USING(id) WHERE batch IS NULL ORDER BY held DESC,inbox.rowid LIMIT ?",
           )
           .all(limit)
-      case 'browse':
-        return readMarkdown(this.library.root, input)
-      case 'catalog':
       case 'withdraw':
         if (this.reflecting || this.db.prepare("SELECT 1 FROM batches WHERE status='draft'").get())
           throw Error('请先处理已有候选')
@@ -474,13 +408,8 @@ export class Memory {
             base = this.versions.head(),
             id = uuid('batch')
           this.library.sync()
-          const changes = command === 'catalog' ? catalog(this.library) : withdraw(this.library, input)
-          if (!changes.size) return { status: 'unchanged' }
-          const output = this.versions.draft(
-            id,
-            base,
-            command === 'catalog' ? changes : catalog(this.library, changes),
-          )
+          const changes = withdraw(this.library, input)
+          const output = this.versions.draft(id, base, changes)
           this.db
             .prepare("INSERT INTO batches VALUES (?,?,?,?,'draft',?,?)")
             .run(id, base, branch, output, '[]', new Date().toISOString())
@@ -492,6 +421,7 @@ export class Memory {
           .all(limit)
           .map((row) => ({ ...row, members: JSON.parse(String(row.members)) }))
       case 'diff': {
+        if (input.startsWith('dream_')) return this.dreams.diff(input)
         const b = this.getBatch(input)
         return this.versions.diff(b.base, b.output)
       }
@@ -499,13 +429,12 @@ export class Memory {
         return this.reflect(input)
       case 'publish':
       case 'discard':
+        if (input.startsWith('dream_')) return this.dreams.resolve(input, command)
         if (this.reflecting) throw Error('正在生成复盘')
         return this.atomic(() => this.finish(input, command))
     }
     this.library.sync(command === 'reindex')
     switch (command) {
-      case 'find':
-        return findMarkdown(this.library, input)
       case 'history':
         if (args.from > args.to) throw Error('日期范围反向')
         return history(this.library, args)
@@ -544,11 +473,16 @@ export class Memory {
       }
       case 'review':
       case 'week': {
-        const file = command === 'review' ? journalPath(day(input)) : weekPath(day(input))
-        const p = [...this.library.pages.values()].find((row) => row.file === file)
-        if (!p) throw Error('本期暂无已发布记录')
-        if (command === 'review') return p
-        const week = facts(this.library, [], false).filter((e) => monday(e.date) === monday(input))
+        const date = day(input)
+        if (command === 'review') {
+          const p = [...this.library.pages.values()].find((row) => row.file === journalPath(date))
+          if (!p) throw Error('本期暂无已发布记录')
+          return p
+        }
+        const start = monday(date)
+        const week = facts(this.library, [], false).filter(
+          (e) => monday(e.date) === start && e.position !== 'superseded',
+        )
         const topics = new Map<string, typeof week>()
         for (const r of week) {
           const k = r.tag + '\n' + r.title
@@ -568,7 +502,12 @@ export class Memory {
             .map((r) => r.id),
           sources: rows.flatMap((r) => r.refs),
         }))
-        return { ...p, digest }
+        return {
+          start,
+          entries: week.flatMap((e) => e.refs),
+          body: week.map((e) => e.text).join('\n\n'),
+          digest,
+        }
       }
       default:
         throw Error('未知命令，请查看 brain --help')

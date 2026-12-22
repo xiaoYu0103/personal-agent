@@ -1,0 +1,28 @@
+[Unit]
+Description=Prepare a private memory draft for review
+After=personal-agent.service
+Requisite=personal-agent.service
+ConditionPathIsMountPoint=/var/lib/pabrain
+ConditionPathExists=/etc/personal-agent/dreaming.env
+
+[Service]
+Type=oneshot
+User=pabrain
+Group=pabrain
+WorkingDirectory=/var/lib/pabrain
+UMask=0077
+Environment=HOME=/var/lib/pabrain PATH=/opt/personal-agent/node/bin:/usr/bin:/bin TZ=Asia/Shanghai TMPDIR=/var/lib/pabrain/tmp
+Environment=BRAIN_LOCAL=1 BRAIN_HOME=/var/lib/pabrain/state BRAIN_VAULT=/var/lib/pabrain/brain
+Environment=BRAIN_DSH_BIN=/opt/personal-agent/engine/node_modules/@deepseek-ai/dsh/lib/bin.js DSH_TELEMETRY_DISABLED=1
+EnvironmentFile=/etc/personal-agent/dreaming.env
+ExecStart=/usr/bin/flock -s -w 6 /var/lib/pabrain/maintenance.lock /opt/personal-agent/node/bin/node /opt/personal-agent/app/dist/cli.js dream --scheduled
+TimeoutStartSec=270
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pabrain/state /var/lib/pabrain/tmp
+InaccessiblePaths=-/var/lib/pabrain/keys.json
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0

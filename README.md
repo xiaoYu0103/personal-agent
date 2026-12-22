@@ -1,8 +1,10 @@
-# Personal Agent · V1.1
+# Personal Agent · 四层记忆
+
+[记忆设计准则（已采纳）](docs/MEMORY-PRINCIPLES.md) · [四层架构与升级手册](docs/MEMORY-REFACTOR.md)
 
 ## 从新电脑开始开发
 
-需要 Git、Node.js 24.24.0 和 pnpm 11。以下步骤使用隔离测试数据，不需要个人记忆库、模型凭证或服务器权限。
+需要 Git、Node.js 24.24.0 和 pnpm 11。执行本地 ask、Dreaming 和完整测试还需要 macOS 的 sandbox-exec 或 Linux 的 bubblewrap，以及 Bash、Python 3 和 ripgrep。Windows 可继续作为 SSH 客户端，完整测试请在受支持的宿主上运行。以下步骤使用隔离测试数据，不需要个人记忆库、模型凭证或服务器权限。
 
 ```powershell
 git clone https://github.com/xiaoYu0103/personal-agent.git
@@ -12,14 +14,13 @@ pnpm test
 node --test board/auth.test.mjs
 ```
 
-如需运行完整宿主，Windows 下可将 DSH 安装到独立目录并运行离线集成测试。
+在 macOS 或 Linux 使用独立的 DSH 运行目录与模拟模型验证原生工具。
 
-```powershell
-$runtime = "$env:LOCALAPPDATA/Programs/personal-agent-runtime/dsh-0.3.0-rc.4"
-npm install --prefix $runtime --ignore-scripts --save-exact @deepseek-ai/dsh@0.3.0-rc.4
-$env:DSH_BIN = "$runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
-$env:BRAIN_DSH_BIN = $env:DSH_BIN
-$env:TEST_AGENT_PLAN = "0"
+```sh
+runtime="$(mktemp -d)"
+npm install --prefix "$runtime" --ignore-scripts --save-exact @deepseek-ai/dsh@0.3.0-rc.4
+export DSH_BIN="$runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+export BRAIN_DSH_BIN="$DSH_BIN" TEST_AGENT_PLAN=0
 node test/dsh.smoke.mjs
 node test/ask.smoke.mjs
 node test/fallback.smoke.mjs
@@ -33,9 +34,13 @@ node test/fallback.smoke.mjs
 
 默认在本机运行，也可配置 [SSH 私有云模式](docs/CLOUD.md)。先运行 `.\brain.cmd status` 检查 transport。云端模式下 recall 也会把查询发到个人服务器。下文的本机读写、完整管理命令和本机启动方式仅适用于本地模式。
 
-一个独立的 DSH Bundle。平时使用 Codex、DSH 或终端，按需记下经历和查找过去的决定。用 ask 让 DSH 按需阅读 Markdown。离线查找和定时整理不请求云端。普通经历在 remember 返回前写入正式 Markdown 并单独提交到记忆仓库。手动候选、核心认知和目标需显式发布。
+一个独立的 DSH Bundle。平时使用 Codex、DSH 或终端，按需记下经历和查找过去的决定。用 ask 让 DSH 按需阅读 Markdown。离线查找和普通补发不请求模型。普通经历在 remember 返回前写入正式 Markdown 并单独提交到记忆仓库。手动候选、核心认知和目标需显式发布。
 
-[产品需求](docs/PRD.md) · [架构与批次设计](docs/ARCHITECTURE.md) · [进度及未完成项](docs/ROADMAP.md) · [可选 Skill](skills/personal-memory/SKILL.md)
+[产品需求](docs/PRD.md) · [当前架构](docs/MEMORY-REFACTOR.md) · [进度及未完成项](PROGRESS.md) · [可选 Skill](skills/personal-memory/SKILL.md)
+
+## 原生工具与权限
+
+每次问答和整理使用同一已发布版本的临时文件副本。DSH 提供原生 bash、read，整理时再提供 write、edit。可用 Python、rg、awk、管道和临时脚本。模型不能访问真实 .git、宿主令牌和未发布内容。未通过隔离自检时停止。详见[执行与发布边界](docs/MEMORY-REFACTOR.md)。
 
 ## 自然语言提问
 
@@ -46,9 +51,9 @@ node test/fallback.smoke.mjs
 .\brain.cmd recall "存储" --tag personal-agent
 ```
 
-- `ask` 将问题交给独立的 DSH 会话。模型可直接读取 journal/YYYY/MM/DD.md，或用 rg、find、awk 和管道跨文件检索。MEMORY.md 仅供导航。返回 answer、根据输出匹配的 sources 和含命令、版本与退出码的 trace。问题和命令输出会发给火山 Agent Plan，DSH 在本机保存会话。仅用于允许外发的资料。
+- `ask` 将问题交给独立的 DSH 会话。模型可直接读取 journal/YYYY/MM/DD.md，或用 rg、find、awk 和管道跨文件检索。notes/、wiki/ 和 MEMORY.md 默认按需查阅。返回 answer、根据输出匹配的 sources 和含命令、版本与退出码的 trace。问题和命令输出会发给火山 Agent Plan，DSH 在本机保存会话。仅用于允许外发的资料。
 - `recall` 按文字、标签和日期在本地查找，包含尚未发布的经历。对不能外发的内容，可由当前客户端使用多个短词查找，再用 read 按 ID 核对。
-- 每次发布自动更新 MEMORY.md 中的目录区，保留手写文字。目录最多列 120 条，较旧的记录也能由 Agent 使用文本查找工具发现。地址中 #exp_ 后缀是本程序的记录定位符。复制地址时保留后缀。
+- 普通记录只写 journal。周视图按需计算。地址中 #exp_ 后缀是本程序的记录定位符。复制地址时保留后缀。
 
 ## 在 Windows 上试用
 
@@ -58,11 +63,11 @@ node test/fallback.smoke.mjs
 .\brain.cmd status
 .\brain.cmd remember "选用 Markdown 方便用 Git 回顾决策" --key demo-01 --source manual --date 2026-12-18 --kind knowledge --title "知识库存储" --tag 设计 --review
 .\brain.cmd recall "决策"
-$batch = .\brain.cmd dream | ConvertFrom-Json
+$batch = .\brain.cmd stage | ConvertFrom-Json
 .\brain.cmd diff $batch.id
 ```
 
-检查差异，确认继续才运行以下命令。若不想发布，执行 `.\brain.cmd discard $batch.id` 可退回待整理队列。放弃后原文仍可查询，自动任务会跳过这些记录。下次手动 dream 会重新纳入这些记录。
+检查差异，确认继续才运行以下命令。若不想发布，执行 `.\brain.cmd discard $batch.id` 可退回待整理队列。放弃后原文仍可查询，自动任务会跳过这些记录。下次手动 stage 会重新纳入这些记录。
 
 ```powershell
 .\brain.cmd publish $batch.id
@@ -74,9 +79,22 @@ $batch = .\brain.cmd dream | ConvertFrom-Json
 - `remember` 的键唯一标识一次经历。同键同内容重试返回相同 ID，改正事实用新键、新记录。返回的 status 为 published 时可由 ask 查到，version 是对应的 Git 提交。review 表示等待审核，pending 表示已保存但未发布，解决阻塞后可用原键和相同参数重试。正文也可经 UTF-8 标准输入传递。来源用不透明标识，避免提交机密。不要用 Shell 拼接不可信输入。
 - `recall` 返回摘要。用 `read ID` 读全文。笔记的 `entries` 列出可回查的原始经历，`related` 和 `backlinks` 表示关联。可用 `--tag`、`--date`、`--limit` 筛选。
 - `history "知识库存储" --from 2026-01-01 --to 2026-12-31 --limit 30` 从已发布的日记中查找跨期经历，日期含首尾。用同一标题记录同一主题。latest-in-range 是筛选结果中的最近一条，不能据此断定计划已执行。total 大于返回数时可按月缩小范围。
-- `dream --limit 20` 按入队顺序取最多 20 条，范围为 1 到 100。一次只保留一个待审批次。没有新记录时返回 empty。下一批不会混入当前候选。
-- `journal` 是默认类型。指定 `--kind episode|knowledge|goal` 时同时提供 `--title`，同一标题追加到同一主题。核心认知用 `--kind core`。已有笔记可用 `--related ID` 关联。
-- 外部编辑后查询会检查文件。要发布候选，需先检查并独立提交人工改动。基线已改变时放弃旧候选再生成。`reindex` 重新解析文件。手动改名后可用 `catalog` 生成目录更新候选，检查 diff 再 publish。手写文件若需移动后保持 ID，请在 YAML 头中声明唯一的 `id`。重写带元数据的文件会重新格式化 YAML 头。
+- `stage --limit 20` 按入队顺序取最多 20 条，范围为 1 到 100。一次只保留一个待审批次。没有新记录时返回 empty。下一批不会混入当前候选。
+- `journal` 是默认类型。指定 `--kind episode|knowledge|goal` 时同时提供 `--title`，类型不决定存储位置。核心认知用 `--kind core`。已有笔记可用 `--related ID` 关联。
+- 外部编辑后查询会检查文件。要发布候选，需先检查并独立提交人工改动。基线已改变时放弃旧候选再生成。`reindex` 重新解析文件。手写文件若需移动后保持 ID，请在 YAML 头中声明唯一的 `id`。重写带元数据的文件会重新格式化 YAML 头。
+
+## Dreaming
+
+仅由受支持的 macOS 或 Linux 记忆宿主发起。旧版用户必须先完成[离线迁移](docs/MEMORY-REFACTOR.md)。`stage` 负责用户暂存记录，`dream` 只整理已发布日志。首次会覆盖全部日志。模型按需查阅整个已发布快照，所读内容将发往 Agent Plan，确认可外发后才执行第二行。
+
+```sh
+node dist/cli.js dream
+node dist/cli.js dream --send "$preview"
+```
+
+第二行的 preview 变量须取自本次预览，不能沿用历史指纹。
+
+仅在 ready 时发送。draft 用 `diff ID` 核实后再 `publish ID` 或 `discard ID`。unchanged 表示本次无修改。定时生成和默认注入均关闭。普通设备无法审核或运行 Dreaming。
 
 ## 本机数据与权限
 
@@ -96,15 +114,15 @@ $batch = .\brain.cmd dream | ConvertFrom-Json
 ### 更正与撤回
 
 - 已经确认的新决定使用 remember 并指定 --replaces exp_ID，保留旧记录的标题和标签。发布后默认检索排除被替代项。history 保留旧证据。没有确认的内容应先用 --review。
-- withdraw exp_ID 生成撤回候选。查看 diff 后 publish，或 discard 取消。发布后相关日记、周摘录和生成笔记会撤下该条记录。Git 旧版本、运行库与原始会话不被擦除。重复来源各有 ID，撤回一个来源不删除其他来源。
-- 手工修正生成的记录应编辑日记中对应正文，保留来源行。更正会反映在检索和 read 中。之前生成的静态摘录不会随手工编辑自动重写。
+- withdraw exp_ID 生成撤回候选。查看 diff 后 publish，或 discard 取消。发布后日记移除该条，引用该 ID 的派生页整体退出当前版本，请先核实同页其他内容。Git 旧版本、运行库与原始会话不被擦除。重复来源各有 ID，撤回一个来源不删除其他来源。
+- 手工修正生成的记录应编辑日记中对应正文，保留来源行。更正会反映在检索和 read 中。手工编辑不会自动修订派生内容，优先用 --replaces。
 - week 返回按主题汇总的 digest，followUp 仅提示可能仍需跟进的记录。状态由来源核实。
 
 ### DeepSeek 官方备用线路
 
 运行 `.\enable-fallback.ps1` 交互输入密钥，验证模型权限后以 Windows 当前用户 DPAPI 加密保存在 BRAIN_HOME 下的 deepseek.dpapi。移走该文件并取消可选的 BRAIN_DEEPSEEK_API_KEY 环境变量可关闭降级。环境变量优先。不使用全局 DEEPSEEK_API_KEY。
 
-启用后，ask、已确认发送的 plan-review 和 plan-dream 优先使用火山。DSH 报告限流、网络传输失败、流中断、模型超时或服务端错误时，CLI 提示并用 DeepSeek 官方 deepseek-flash 从头重试一次。备用服务会收到问题和复盘材料，ask 也可按需读取目录和正文。鉴权错误、主动取消、进程超时不切换。离线整理和 reflect 不经过该线路。
+启用后，ask、已确认发送的 plan-review 优先使用火山。DSH 报告限流、网络传输失败、流中断、模型超时或服务端错误时，CLI 提示并用 DeepSeek 官方 deepseek-flash 从头重试一次。备用服务会收到问题和复盘材料，ask 也可按需读取目录和正文。鉴权错误、主动取消、进程超时不切换。Dreaming 和 reflect 不经过该线路。
 
 每次备用推理与 reflect 共用本地每月 150 元预算，按[峰时价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)预留约 2.13 元，收到用量后按每百万输入 2 元、输出 8 元保守估算，无用量时保留预留额。实际收费以服务商为准。
 
@@ -119,15 +137,13 @@ $p.records | Format-List
 .\brain.cmd plan-review "知识库存储" --from 2026-12-01 --to 2026-12-31 --limit 20 --send $p.preview
 ```
 
-通过[官方支持的 DeepSeek Harness](https://docs.volcengine.com/docs/ark/agent-plan-personal-deepseek-harness?lang=zh) 在独立 DSH_HOME 中运行 DeepSeek V4.1 Flash。使用本机 ARK_API_KEY 对应的套餐专属密钥，传递日期、标题、摘要和来源 ID。DSH 在本机运行目录 review-dsh 下保留会话。复盘输出仅返回终端，不自动改写知识库。没有结果或范围超限时停止。套餐消耗以火山账户为准，独立于本地 150 元 API 预算，超额后付费状态应在火山控制台确认。后台定时整理始终离线。
-
-对于未发布批次，使用 `plan-dream 批次ID` 查看本批摘要、最多五条同主题历史和 preview。确认后用 `plan-dream 批次ID --send 预览指纹` 让 DSH 提炼变更、经验、冲突与跟进项。每批只申请一次。模型建议只进入候选，引用需来自本次输入。核实 diff 后再发布。不会自动将日记送给火山。
+通过[官方支持的 DeepSeek Harness](https://docs.volcengine.com/docs/ark/agent-plan-personal-deepseek-harness?lang=zh) 在独立 DSH_HOME 中运行 DeepSeek V4.1 Flash。使用本机 ARK_API_KEY 对应的套餐专属密钥，传递日期、标题、摘要和来源 ID。DSH 在本机运行目录 review-dsh 下保留会话。复盘输出仅返回终端，不自动改写知识库。没有结果或范围超限时停止。套餐消耗以火山账户为准，独立于本地 150 元 API 预算，超额后付费状态应在火山控制台确认。普通记录重试保持离线。
 
 ### 可选的方舟平台 API
 
 独立的 reflect 命令仅使用[平台在线推理](https://docs.volcengine.com/docs/ark/chat-api?lang=zh)。[Agent Plan](https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview?lang=zh) 的文本额度不能直接用于自建 API 调用。先在方舟核实对应模型的余额和[安心体验模式](https://docs.volcengine.com/docs/ark/free-tokens-only-mode?lang=zh)。本地预算不会读取云端剩余额度或强制云端停费。
 
-默认不启用模型。只有显式配置 `BRAIN_MODEL`、`BRAIN_INPUT_CNY` 和 `BRAIN_OUTPUT_CNY` 并在宿主环境提供平台 ARK_API_KEY 后，才可使用 `reflect 批次ID`。费率按每百万 Token 人民币填写，`BRAIN_PROVIDER` 默认 ark，若显式指定其他值则使用 DSH 提供商。配置在启动宿主前设置。不要将密钥写入项目文件。云端不自动重试或回退。该命令会把本批经历和最多三条显式关联笔记摘录发给模型，更新候选复盘。只在确认数据可外发后执行，随后重新检查 diff。
+默认不启用模型。只有显式配置 `BRAIN_MODEL`、`BRAIN_INPUT_CNY` 和 `BRAIN_OUTPUT_CNY` 并在宿主环境提供平台 ARK_API_KEY 后，才可使用 `reflect 批次ID`。费率按每百万 Token 人民币填写，`BRAIN_PROVIDER` 默认 ark，若显式指定其他值则使用 DSH 提供商。配置在启动宿主前设置。不要将密钥写入项目文件。云端不自动重试或回退。该命令会把本批经历和最多三条显式关联笔记摘录发给模型，仅返回复盘建议。只在确认数据可外发后执行，不会改动候选。
 
 每批最多申请一次推理。月度预算按 150 元预留，按用量和配置价格估算，80% 时 status 的 warning 为真。没有用量或请求失败时保留预留额。估算不保证覆盖提供商重试、费率偏差和第三方费用。方舟仅用模拟响应验证。离线日记、周回顾、跨期查询均不消耗模型额度。
 

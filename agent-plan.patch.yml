@@ -1,4 +1,4 @@
-# User-initiated DSH sessions. Only the ask command adds the Markdown reader.
+# User-initiated DSH sessions. Ask and Dreaming load scoped native tools via reader.patch.yml.
 - id: skill-filesystem
   config:
     includeDefaultRoots: false

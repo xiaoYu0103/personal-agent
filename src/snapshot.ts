@@ -1,3 +1,4 @@
+import { layer } from './layers.js'
 import { execFileSync } from 'node:child_process'
 
 export type Snapshot = { revision: string; files: Record<string, string> }
@@ -21,10 +22,7 @@ export function snapshot(vault: string): Snapshot {
       const m = /^100(?:644|755) blob ([a-f0-9]+)\t([^\x00-\x1f\\:]+\.md)$/.exec(line)
       if (!m) return []
       const [, oid, file] = m
-      if (file.split('/').some((p) => p.startsWith('.'))) return []
-      if (/^(README|INDEX|AGENTS)\.md$/i.test(file)) return []
-      if (file.includes('/') && !/^(journal|episodes|semantic|reviews|goals)\//.test(file))
-        return []
+      if (!layer(file)) return []
       return [{ oid, file }]
     })
   const files: Record<string, string> = {}

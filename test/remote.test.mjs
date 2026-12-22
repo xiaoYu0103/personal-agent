@@ -3,17 +3,7 @@ import assert from 'node:assert/strict'
 import { authorize, decodeRequest } from '../dist/remote.js'
 
 test('device allows scoped reads, writes and questions only', () => {
-  for (const op of [
-    'status',
-    'remember',
-    'recall',
-    'history',
-    'review',
-    'week',
-    'catalog',
-    'ask',
-    'plan-review',
-  ])
+  for (const op of ['status', 'remember', 'recall', 'history', 'review', 'week', 'ask', 'plan-review'])
     authorize(op, {}, '')
   authorize('read', {}, 'exp_00000000-0000-4000-8000-000000000001')
   for (const op of [
@@ -23,6 +13,12 @@ test('device allows scoped reads, writes and questions only', () => {
     'reindex',
     'reflect',
     'dream',
+    'catalog',
+    'stage',
+    'dream-start',
+    'dream-result',
+    'dream-fail',
+    'context',
     'plan-dream',
     'reserve-dream',
     'attach-dream',

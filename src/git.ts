@@ -78,12 +78,16 @@ export class Versions {
     return this.git(['symbolic-ref', 'HEAD'])
   }
 
-  draft(id: string, base: string, documents: Map<string, string>) {
+  draft(id: string, base: string, documents: ReadonlyMap<string, string | null>) {
     const temp = mkdtempSync(join(tmpdir(), 'brain-index-'))
     const index = join(temp, 'index')
     try {
       this.git(['read-tree', base], undefined, index)
       for (const [file, body] of documents) {
+        if (body === null) {
+          this.git(['update-index', '--force-remove', '--', file], undefined, index)
+          continue
+        }
         const blob = this.git(['hash-object', '-w', '--stdin'], body)
         this.git(['update-index', '--add', '--cacheinfo', '100644', blob, file], undefined, index)
       }
@@ -94,6 +98,14 @@ export class Versions {
     } finally {
       rmSync(temp, { recursive: true, force: true })
     }
+  }
+
+  changedLogs(base: string | undefined, head: string) {
+    if (base) this.git(['merge-base', '--is-ancestor', base, head])
+    const names = base
+      ? this.git(['diff', '--no-renames', '--name-only', '-z', base, head, '--', 'journal/'])
+      : this.git(['ls-tree', '-r', '-z', '--name-only', head, '--', 'journal/'])
+    return names.split('\0').filter(Boolean)
   }
 
   diff(base: string, output: string) {

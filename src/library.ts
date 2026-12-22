@@ -1,3 +1,4 @@
+import { layer } from './layers.js'
 /** Markdown remains authoritative. Refresh parsed pages without a second persistent index. */
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -96,11 +97,10 @@ export class Library {
         if (item.name.startsWith('.') || item.isSymbolicLink()) continue
         const file = prefix + item.name
         if (item.isDirectory()) {
-          if (prefix || ['journal', 'episodes', 'semantic', 'goals', 'reviews'].includes(item.name))
-            walk(file + '/')
+          if (prefix || ['journal', 'notes', 'wiki'].includes(item.name)) walk(file + '/')
           continue
         }
-        if (!item.isFile() || !file.endsWith('.md') || ['README.md', 'INDEX.md'].includes(file)) continue
+        if (!item.isFile() || !layer(file)) continue
         const text = readFileSync(join(this.root, file), 'utf8')
         const old = this.byFile.get(file)
         let p

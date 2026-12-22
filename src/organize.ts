@@ -1,6 +1,6 @@
 /** Offline batch renderer. All untrusted text stays in quoted Markdown paragraphs. */
 import { blocks, parseBlock } from './history.js'
-import { fresh, hash, render, type Entry, type Library, type Page } from './library.js'
+import { fresh, render, type Entry, type Library, type Page } from './library.js'
 
 export function monday(date: string) {
   const d = new Date(date + 'T00:00:00Z')
@@ -8,42 +8,47 @@ export function monday(date: string) {
   return d.toISOString().slice(0, 10)
 }
 export const journalPath = (date: string) => 'journal/' + date.replaceAll('-', '/') + '.md'
-export const weekPath = (date: string) => 'reviews/' + monday(date) + '.md'
 
-function append(p: Page, e: Entry, summary: boolean) {
+function append(p: Page, e: Entry) {
   if (p.entries.includes(e.id)) return
   p.entries.push(e.id)
   if (e.tag && !p.tags.includes(e.tag)) p.tags.push(e.tag)
   if (!p.dates.includes(e.date)) p.dates.push(e.date)
   if (e.related && !p.related.includes(e.related)) p.related.push(e.related)
-  const content = summary
-    ? e.text.slice(0, 120).replace(/\s+/g, ' ') + (e.text.length > 120 ? '…' : '')
-    : e.text
   p.body +=
     '\n\n## ' +
     e.date +
     ' · ' +
     e.title +
     '\n\n> ' +
-    content.split(/\r?\n/).join('\n> ') +
+    e.text.split(/\r?\n/).join('\n> ') +
     '\n\n来源 ' +
     e.source +
     ' · ' +
     e.id
 }
 
-/** Withdraw from generated views, preserving unrelated paragraphs and immutable Git history. */
+// Retire a dependent page as a whole, keeping its previous revision in Git.
+// A curator can restore unaffected material after reviewing the diff.
+function invalidate(library: Library, edits: Map<string, string | null>, ids: string[]) {
+  if (!ids.length) return
+  for (const p of library.pages.values()) {
+    if (p.file.startsWith('journal/')) continue
+    const text = render(p)
+    if (ids.some((id) => text.includes(id)))
+      edits.set(p.file, p.file === 'MEMORY.md' ? '# 核心记忆\n' : null)
+  }
+}
+
 export function withdraw(library: Library, id: string) {
   if (library.errors.length) throw Error('请先修复记忆库元数据')
-  const edits = new Map<string, string>()
+  const edits = new Map<string, string | null>()
   for (const page of library.pages.values()) {
-    if (!page.entries.includes(id)) continue
+    if (!page.file.startsWith('journal/') || !page.entries.includes(id)) continue
     const p = structuredClone(page)
     const parts = blocks(p)
     if (!parts.some((x) => parseBlock(x)?.id === id)) {
-      if (!p.file.startsWith('reviews/batch_')) throw Error('已手动改写，无法安全撤回')
-      p.body = '# 复盘已撤回'
-      p.entries = []
+      throw Error('已手动改写，无法安全撤回')
     } else {
       p.body = parts
         .map((x) => {
@@ -68,15 +73,17 @@ export function withdraw(library: Library, id: string) {
     edits.set(p.file, render(p))
   }
   if (!edits.size) throw Error('找不到已发布记录')
+  invalidate(library, edits, [id])
   return edits
 }
 
-export function organize(library: Library, entries: Entry[]) {
+export function journalEdits(library: Library, entries: Entry[]) {
   if (library.errors.length) throw Error('请先修复记忆库元数据')
   const edits = new Map<string, Page>()
   function open(file: string, title: string) {
     const id = fresh(file, title).id
     const previous = library.pages.get(id) ?? [...library.pages.values()].find((p) => p.file === file)
+    if (previous && previous.file !== file) throw Error('日记与已有页面 ID 冲突')
     const p = edits.get(id) ?? structuredClone(previous ?? fresh(file, title))
     if (p.title === '已撤回' && p.entries.length === 0) {
       p.title = title
@@ -87,7 +94,7 @@ export function organize(library: Library, entries: Entry[]) {
   }
   for (const e of entries) {
     const journal = open(journalPath(e.date), e.date + ' 日记')
-    append(journal, e, false)
+    append(journal, e)
     journal.metadata.layer = 'journal'
     if (e.replaces)
       journal.metadata.replaces = {
@@ -98,19 +105,12 @@ export function organize(library: Library, entries: Entry[]) {
       ...(journal.metadata.entryTags as Record<string, string>),
       [e.id]: e.tag,
     }
-    const summary = open(weekPath(e.date), monday(e.date) + ' 周回顾')
-    append(summary, e, true)
-    summary.metadata.layer = 'week'
-    if (!summary.related.includes(journal.id)) summary.related.push(journal.id)
-    const folder = (
-      { knowledge: 'semantic', episode: 'episodes', goal: 'goals' } as Record<string, string>
-    )[e.kind]
-    if (folder || e.kind === 'core') {
-      const file = e.kind === 'core' ? 'MEMORY.md' : folder + '/' + hash(e.title).slice(0, 16) + '.md'
-      const topic = open(file, e.kind === 'core' ? '核心记忆' : e.title)
-      append(topic, e, false)
-      if (!topic.related.includes(journal.id)) topic.related.push(journal.id)
-    }
   }
-  return new Map([...edits.values()].map((p) => [p.file, render(p)]))
+  const out = new Map<string, string | null>([...edits.values()].map((p) => [p.file, render(p)]))
+  invalidate(
+    library,
+    out,
+    entries.flatMap((e) => (e.replaces ? [e.replaces] : [])),
+  )
+  return out
 }

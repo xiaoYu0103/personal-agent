@@ -2,6 +2,12 @@
 
 以下示例假设已配置管理员 SSH 别名 grid。客户端通过 ~/.personal-agent/remote.json 选择云端。即使 recall 也会将查询传到个人服务器，连接失败会停止。不要发送工作代码、凭证、原始会话或未经许可的内部材料。ask 会把问题和只读记忆 Shell 的命令输出交给火山 Agent Plan，必要时交给 DeepSeek 官方 API。模型会话留在加密卷的 state/review-dsh。网关审计只记操作、设备、时间与结果。
 
+升级已有实例前，先按[四层迁移手册](MEMORY-REFACTOR.md)在服务器备份、演练和核对。新宿主不兼容旧库。日常设备没有 Dreaming 管理权限。
+
+## Linux 原生工具上线前检查
+
+在隔离环境使用与生产相同的用户、内核限制和 systemd 配置验证 /usr/bin/bwrap、/bin/bash、python3、rg 及用户命名空间。工作目录和 TMPDIR 必须位于受保护的存储上，留足快照和临时分析空间。先用合成数据运行 `node --test test/native.test.mjs test/shell.test.mjs` 和 `node test/ask.smoke.mjs`，核对普通设备只读、整理权限、回环隔离、候选差异和清理。不可用时停止升级，不能关闭沙箱或改用不受限的 Bash。资源上限需结合系统配置，单文件和命令限制无法替代磁盘配额或进程总数限制。
+
 ## 日常使用
 
 在本仓库执行以下命令，status 的 transport 为 ssh 代表请求走云端，mode 为 offline 表示定时整理不调用模型。敏感内容优先用标准输入。
@@ -12,7 +18,7 @@
 .\brain.cmd history --limit 10
 ```
 
-允许 status、remember、ask、catalog、recall、history、read exp_ID、review、week、plan-review。列表参数 limit 最多 20 条，传输请求最多 32 KiB。新增限 journal、episode、knowledge。普通记录立即写入正式日记并在服务器本地提交，不自动推送 GitHub。待审候选发布、撤回、导出和管理操作需本人确认后通过管理员通道完成。设备丢失时立即撤销，设备凭证能逐条读取资料、写入普通记录和消耗推理额度。日常权限限制不适用于同时持有 grid 管理员凭证的程序。
+允许 status、remember、ask、recall、history、read exp_ID、review、week、plan-review。列表参数 limit 最多 20 条，传输请求最多 32 KiB。新增限 journal、episode、knowledge。普通记录立即写入正式日记并在服务器本地提交，不自动推送 GitHub。待审候选发布、撤回、导出和管理操作需本人确认后通过管理员通道完成。设备丢失时立即撤销，设备凭证能逐条读取资料、写入普通记录和消耗推理额度。日常权限限制不适用于同时持有 grid 管理员凭证的程序。
 
 ## 重启和维护
 
