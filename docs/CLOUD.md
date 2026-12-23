@@ -4,6 +4,10 @@
 
 升级已有实例前，先按[四层迁移手册](MEMORY-REFACTOR.md)在服务器备份、演练和核对。新宿主不兼容旧库。日常设备没有 Dreaming 管理权限。
 
+## Dreaming 升级
+
+将应用根目录的 DREAMING.md 随代码发布到 app/DREAMING.md，由管理员维护，不可用私有库中的同名文件代替。升级前备份 Git 和 SQLite。首次启动时宿主为现有 dreams 表添加模式列，既有记录归为日常模式，保留历史进度与待审候选。使用新 CLI 配合新宿主，升级后重新预览。参见[整理流程与定时授权](MEMORY-REFACTOR.md#一轮-dreaming)。
+
 ## Linux 原生工具上线前检查
 
 在隔离环境使用与生产相同的用户、内核限制和 systemd 配置验证 /usr/bin/bwrap、/bin/bash、python3、rg 及用户命名空间。工作目录和 TMPDIR 必须位于受保护的存储上，留足快照和临时分析空间。先用合成数据运行 `node --test test/native.test.mjs test/shell.test.mjs` 和 `node test/ask.smoke.mjs`，核对普通设备只读、整理权限、回环隔离、候选差异和清理。不可用时停止升级，不能关闭沙箱或改用不受限的 Bash。资源上限需结合系统配置，单文件和命令限制无法替代磁盘配额或进程总数限制。

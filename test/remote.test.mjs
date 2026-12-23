@@ -33,6 +33,7 @@ test('device allows scoped reads, writes and questions only', () => {
     assert.throws(() => authorize(op, {}, ''))
   for (const kind of ['core', 'goal']) assert.throws(() => authorize('remember', { kind }, 'x'))
   assert.throws(() => authorize('read', {}, '../../keys.json'))
+  assert.throws(() => authorize('status', { deep: true }, ''))
   assert.throws(() => authorize('history', { limit: '21' }, ''))
   assert.throws(() => authorize('remember', { send: 'key' }, ''))
 })

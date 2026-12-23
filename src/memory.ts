@@ -53,6 +53,7 @@ function readArgs(request: unknown) {
     input: field('input', 4000),
     key: field('key'),
     preview: field('preview'),
+    deep: args.deep === true,
 
     replaces: field('replaces'),
     review: args.review === true,
@@ -387,9 +388,9 @@ export class Memory {
         return { revision: view.revision, body }
       }
       case 'dream':
-        return this.dreams.preview()
+        return this.dreams.preview(args.deep)
       case 'dream-start':
-        return this.dreams.start(args.preview)
+        return this.dreams.start(args.preview, args.deep)
       case 'dream-result':
         return this.dreams.finish(args.key, (request as { changes: unknown }).changes)
       case 'dream-fail':

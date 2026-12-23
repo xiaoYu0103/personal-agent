@@ -24,6 +24,11 @@ const env = {
   BRAIN_DEEPSEEK_API_KEY: '',
 }
 delete env.BRAIN_GATEWAY
+delete env.BRAIN_DREAM_AUTO
+delete env.BRAIN_DEEP_DREAM_AUTO
+delete env.BRAIN_INJECT_CONTEXT
+const guide = readFileSync('DREAMING.md', 'utf8').trim()
+const firstPrompt = () => JSON.stringify(calls[0].messages)
 const calls = []
 const command = 'cat journal/2026/12/21.md'
 let commands = [command]
@@ -89,6 +94,7 @@ try {
   cpSync('reader.patch.yml', join(dir, 'reader.patch.yml'))
   for (const file of [
     'cli.js',
+    'dream-policy.js',
     'plan.js',
     'paths.js',
     'reader.js',
@@ -159,6 +165,11 @@ try {
   assert.match(empty.answer, /未找到足够/)
   const preview = cli('dream')
   assert.equal(preview.status, 'ready')
+  assert.equal(preview.mode, 'daily')
+  assert(!firstPrompt().includes('为未来的自己维护记忆'))
+  assert(!JSON.stringify(preview).includes(guide.slice(0, 20)))
+  assert.throws(() => cli('dream', '--deep', '--send', preview.preview), /预览/)
+  assert.throws(() => cli('ask', 'hello', '--deep'), /仅用于/)
   calls.length = 0
   commands = ['rg "^来源" journal']
   const send = () =>
@@ -186,6 +197,12 @@ try {
   const created = await send()
   const candidate = JSON.parse(created.stdout)
   assert.equal(candidate.status, 'draft')
+  assert.equal(candidate.mode, 'daily')
+  assert(firstPrompt().includes(JSON.stringify(guide).slice(1, -1)))
+  assert.match(firstPrompt(), /本次任务 · 日常整理/)
+  assert.match(firstPrompt(), /240 秒/)
+  assert(firstPrompt().includes(preview.base))
+  assert(firstPrompt().includes(preview.files[0]))
   assert.deepEqual(candidate.files.sort(), ['MEMORY.md', 'wiki/项目进度.md'])
   assert.deepEqual(calls[0].tools.sort(), ['bash', 'edit', 'read', 'write'])
   assert.match(JSON.stringify(calls.at(-1).messages.at(-1)), /编辑验证/)
@@ -196,6 +213,48 @@ try {
   assert.throws(() => cli('dream', '--scheduled'), /未授权/)
   env.BRAIN_DREAM_AUTO = '1'
   assert.equal(cli('dream', '--scheduled').status, 'empty')
+  assert.throws(() => cli('dream', '--deep', '--scheduled'), /未授权/)
+  const deep = cli('dream', '--deep')
+  assert.equal(deep.status, 'ready')
+  assert(deep.lastDreamAt)
+  assert.equal(deep.lastRunAt, null)
+  calls.length = 0
+  commands = [
+    { tool: 'read', args: { file_path: 'wiki/项目进度.md' } },
+    { file_path: 'notes/经验.md', content: '跨期归纳 ' + ids[0] },
+  ]
+  const deepResult = await promisify(execFile)(
+    process.execPath,
+    ['dist/cli.js', 'dream', '--deep', '--send', deep.preview],
+    { cwd: dir, env, timeout: 45000 },
+  )
+  const deepDraft = JSON.parse(deepResult.stdout)
+  assert.equal(deepDraft.mode, 'deep')
+  assert.equal(deepDraft.status, 'draft')
+  assert.equal(cli('dream').id, deepDraft.id)
+  assert(firstPrompt().includes(JSON.stringify(guide).slice(1, -1)))
+  assert.match(firstPrompt(), /本次任务 · 深度回顾/)
+  assert(firstPrompt().includes(deep.lastDreamAt))
+  assert.match(run('dist/cli.js', 'diff', deepDraft.id), /跨期归纳/)
+  assert(!existsSync(join(dir, 'vault/notes/经验.md')))
+  cli('discard', deepDraft.id)
+  calls.length = 0
+  commands = [command]
+  env.BRAIN_DEEP_DREAM_AUTO = '1'
+  const scheduled = await promisify(execFile)(
+    process.execPath,
+    ['dist/cli.js', 'dream', '--deep', '--scheduled'],
+    { cwd: dir, env, timeout: 45000 },
+  )
+  assert.deepEqual(JSON.parse(scheduled.stdout), { status: 'unchanged' })
+  assert.match(firstPrompt(), /本次任务 · 深度回顾/)
+  const next = cli('dream', '--deep')
+  assert(next.lastRunAt)
+  assert.deepEqual(next.files, [])
+  assert.equal(next.status, 'ready')
+  assert.notEqual(next.preview, deep.preview)
+  assert.equal(cli('dream').status, 'empty')
+  console.log('DSH Dreaming OK: shared mission, independent deep review, optional scheduling')
   commands = [command]
   await ask()
   assert(!JSON.stringify(calls[0].messages).includes('精选测试'))

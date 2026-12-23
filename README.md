@@ -85,16 +85,18 @@ $batch = .\brain.cmd stage | ConvertFrom-Json
 
 ## Dreaming
 
-仅由受支持的 macOS 或 Linux 记忆宿主发起。旧版用户必须先完成[离线迁移](docs/MEMORY-REFACTOR.md)。`stage` 负责用户暂存记录，`dream` 只整理已发布日志。首次会覆盖全部日志。模型按需查阅整个已发布快照，所读内容将发往 Agent Plan，确认可外发后才执行第二行。
+日常整理与深度回顾共用应用根目录的 [DREAMING.md](DREAMING.md)。它说明记忆的用途、如何纠正过时认识、怎样逐渐理解用户及何时允许遗忘。模型可以自由选择主题、目录、表达方式和跨层关系，也可以决定本轮零改动。
 
-```sh
-node dist/cli.js dream
-node dist/cli.js dream --send "$preview"
-```
+| 模式 | 本地预览 | 确认外发后执行 |
+|---|---|---|
+| 日常整理 | `brain dream` | `brain dream --send <preview>` |
+| 深度回顾 | `brain dream --deep` | `brain dream --deep --send <preview>` |
 
-第二行的 preview 变量须取自本次预览，不能沿用历史指纹。
+在运行记忆宿主的 macOS 或 Linux 上调用。仓库内可用 `node dist/cli.js` 代替 `brain`。普通 SSH 设备无整理权限。升级 V1 先完成[离线迁移](docs/MEMORY-REFACTOR.md)。用户暂存记录仍由 `stage` 处理。
 
-仅在 ready 时发送。draft 用 `diff ID` 核实后再 `publish ID` 或 `discard ID`。unchanged 表示本次无修改。定时生成和默认注入均关闭。普通设备无法审核或运行 Dreaming。
+日常整理只在有日志变化时运行。深度回顾可在日常整理已完成、没有新日志时重新审视长期理解。两者独立记录进度，共用一个候选位置。已有候选时先查看 `brain diff <ID>`，确认后选择 `brain publish <ID>` 或 `brain discard <ID>`。
+
+仅在 ready 时用对应模式和本次 preview 发送。模型可查阅整个已发布副本，问题与选读内容会发往 Agent Plan。预览后若更改准则或输入版本，需要重新预览。定时执行、自动注入默认关闭，定时整理同样只生成候选。[运行细节与独立授权](docs/MEMORY-REFACTOR.md#可选自动化)
 
 ## 本机数据与权限
 

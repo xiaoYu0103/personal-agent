@@ -47,6 +47,7 @@ const server = createServer(async (req, res) => {
 try {
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   for (const f of [
+    'dream-policy',
     'plan',
     'workspace',
     'native',

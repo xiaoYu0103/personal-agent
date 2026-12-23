@@ -1,3 +1,4 @@
+import { loadGuide, type Mode } from './dream-policy.js'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { Versions } from './git.js'
@@ -19,8 +20,15 @@ export class Dreams {
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS dreams(
       id TEXT PRIMARY KEY,base TEXT NOT NULL,branch TEXT NOT NULL,output TEXT,
-      state TEXT NOT NULL,started INTEGER NOT NULL);
+      state TEXT NOT NULL,started INTEGER NOT NULL,mode TEXT NOT NULL DEFAULT 'daily');
       CREATE UNIQUE INDEX IF NOT EXISTS active_dream ON dreams((1)) WHERE ${open}`)
+    if (
+      !db
+        .prepare('PRAGMA table_info(dreams)')
+        .all()
+        .some((c) => c.name === 'mode')
+    )
+      db.exec("ALTER TABLE dreams ADD COLUMN mode TEXT NOT NULL DEFAULT 'daily'")
     this.recover()
   }
 
@@ -43,43 +51,60 @@ export class Dreams {
     if (!r) throw Error('找不到整理任务')
     return r
   }
-  preview() {
+  private prepare(deep: boolean) {
     this.recover()
-    const active = this.db.prepare('SELECT id,state,base FROM dreams WHERE ' + open).get()
-    if (active) return { status: active.state, id: active.id, base: active.base }
+    const active = this.db.prepare('SELECT id,state,base,mode FROM dreams WHERE ' + open).get()
+    if (active) return { status: active.state, id: active.id, base: active.base, mode: active.mode }
+    const mode: Mode = deep ? 'deep' : 'daily'
     const branch = this.git.clean(),
       base = this.git.head()
+    const success = "FROM dreams WHERE branch=? AND state IN ('published','unchanged')"
     const prior = this.db
-      .prepare(
-        "SELECT base FROM dreams WHERE branch=? AND state IN ('published','unchanged') ORDER BY rowid DESC LIMIT 1",
-      )
+      .prepare('SELECT base,started ' + success + ' AND mode=? ORDER BY rowid DESC LIMIT 1')
+      .get(branch, mode)
+    const last = this.db
+      .prepare('SELECT started ' + success + ' ORDER BY rowid DESC LIMIT 1')
       .get(branch)
+    const lastRunAt = prior ? new Date(Number(prior.started)).toISOString() : null
+    const lastDreamAt = last ? new Date(Number(last.started)).toISOString() : null
     const files = this.git
       .changedLogs(prior?.base as string | undefined, base)
       .filter((f) => layer(f) === 'journal')
-    if (!files.length) return { status: 'empty', base }
+    const info = { mode, branch, base, lastRunAt, lastDreamAt, files }
+    if (!files.length && (!deep || !prior)) return { ...info, status: 'empty' }
+    const { guide, guideHash } = loadGuide()
     return {
+      ...info,
       status: 'ready',
-      branch,
-      base,
-      files,
-      preview: hash(JSON.stringify({ branch, base, files })),
+      guide,
+      guideHash,
+      preview: hash(JSON.stringify({ ...info, guideHash })),
       notice: '授权后模型可按需读取此版本全部已发布记忆，仅生成候选。',
     }
   }
-  start(preview: string) {
-    const p = this.preview()
+  preview(deep = false) {
+    const result = this.prepare(deep)
+    if (!('guide' in result)) return result
+    const { guide, ...info } = result
+    return info
+  }
+  start(preview: string, deep = false) {
+    const p = this.prepare(deep)
     if (!('preview' in p) || !preview || p.preview !== preview)
       throw Error('无增量、已有任务或预览已改变')
     const view = snapshot(this.git.dir)
     if (view.revision !== p.base) throw Error('版本已改变，请重新预览')
-    const required = p.files.flatMap((f) =>
-      view.files[f] ? page(f, view.files[f]).entries.map((id) => f + '#' + id) : [],
-    )
+    const required = deep
+      ? []
+      : p.files.flatMap((f) =>
+          view.files[f] ? page(f, view.files[f]).entries.map((id) => f + '#' + id) : [],
+        )
     const id = 'dream_' + randomUUID()
     this.db
-      .prepare("INSERT INTO dreams VALUES (?,?,?,NULL,'running',?)")
-      .run(id, p.base, p.branch, Date.now())
+      .prepare(
+        "INSERT INTO dreams(id,base,branch,output,state,started,mode) VALUES (?,?,?,NULL,'running',?,?)",
+      )
+      .run(id, p.base, p.branch, Date.now(), p.mode)
     return { ...p, id, required }
   }
   cancel(id: string) {

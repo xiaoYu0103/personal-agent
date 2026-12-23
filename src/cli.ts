@@ -2,6 +2,7 @@
 /** Thin local client. Input text can be piped without appearing in shell history. */
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import type { DreamTask } from './dream-policy.js'
 import { ask, planReview, dreaming } from './plan.js'
 import { endpoint } from './paths.js'
 
@@ -40,6 +41,7 @@ async function main() {
       related: { type: 'string' },
       send: { type: 'string' },
       scheduled: { type: 'boolean' },
+      deep: { type: 'boolean' },
 
       replaces: { type: 'string' },
       review: { type: 'boolean' },
@@ -54,7 +56,7 @@ async function main() {
         '  [--kind journal|episode|knowledge|goal|core] [--title TITLE] [--related ID] [--replaces exp_ID] [--review]',
         'brain ask "question"',
         'brain recall [query] [--date DAY] [--from DAY] [--to DAY] [--tag TAG] [--limit N]',
-        'brain inbox | withdraw exp_ID | dream [--send PREVIEW]',
+        'brain inbox | withdraw exp_ID | dream [--deep] [--send PREVIEW]',
         'brain history [query] [--from DAY] [--to DAY] [--tag TAG] [--limit N]',
         'brain plan-review [query] [--from DAY] [--to DAY] [--tag TAG] [--limit N] [--send PREVIEW]',
         'brain read ID | review YYYY-MM-DD | week YYYY-MM-DD | reindex',
@@ -66,13 +68,14 @@ async function main() {
   let input = rest.join(' ')
   if (['remember', 'ask'].includes(command) && !input && !process.stdin.isTTY)
     input = (remote?.input ?? readFileSync(0, 'utf8')).trim()
+  if (values.deep && command !== 'dream') throw Error('--deep 仅用于 dream')
   if (
     values.scheduled &&
     (device ||
       remoteEnabled() ||
       command !== 'dream' ||
       values.send ||
-      process.env.BRAIN_DREAM_AUTO !== '1')
+      (values.deep ? process.env.BRAIN_DEEP_DREAM_AUTO : process.env.BRAIN_DREAM_AUTO) !== '1')
   )
     throw Error('未授权自动整理')
   if (remote) {
@@ -131,7 +134,10 @@ async function main() {
     return
   }
   if (dream && values.scheduled) {
-    const p = (await request({ command: 'dream' })) as { preview?: string; status: string }
+    const p = (await request({ command: 'dream', deep: values.deep })) as {
+      preview?: string
+      status: string
+    }
     if (!p.preview) {
       console.log(JSON.stringify({ status: p.status }))
       return
@@ -140,18 +146,21 @@ async function main() {
   }
   if (dream && values.send) {
     if (!process.env.ARK_API_KEY) throw Error('需要 Agent Plan 专属密钥')
-    const task = (await request({ command: 'dream-start', preview: values.send })) as {
-      base: string
-      required: string[]
-      files: string[]
-      id: string
-    }
+    const task = (await request({
+      command: 'dream-start',
+      preview: values.send,
+      deep: values.deep,
+    })) as DreamTask
     try {
+      if (task.mode !== (values.deep ? 'deep' : 'daily'))
+        throw Error('Dreaming 模式不一致，请检查服务版本并重新预览')
       const { answer, changes } = await dreaming(task)
       const result = await request({ command: 'dream-result', key: task.id, changes })
       console.log(
         JSON.stringify(
-          values.scheduled ? { status: (result as { status: string }).status } : { ...result, answer },
+          values.scheduled
+            ? { status: (result as { status: string }).status }
+            : { ...result, mode: task.mode, answer },
           null,
           2,
         ),

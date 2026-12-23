@@ -1,0 +1,9 @@
+[Unit]
+Description=Optional weekly Personal Agent review draft
+
+[Timer]
+OnCalendar=Sun *-*-* 05:30:00 Asia/Shanghai
+Persistent=false
+
+[Install]
+WantedBy=timers.target

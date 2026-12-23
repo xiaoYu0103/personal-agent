@@ -2,6 +2,8 @@
 set -euo pipefail
 cd /opt/personal-agent
 mountpoint -q /var/lib/pabrain
+# The mission is shipped with the application, never read from the private vault.
+test -s app/DREAMING.md && test ! -L app/DREAMING.md || { echo 'Missing trusted app/DREAMING.md' >&2; exit 1; }
 for tool in gateway device backup; do install -m 755 "app/deploy/$tool" "$tool"; done
 install -m 644 app/deploy/personal-agent*.service app/deploy/personal-agent-backup.timer /etc/systemd/system/
 systemctl daemon-reload
