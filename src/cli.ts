@@ -154,12 +154,19 @@ async function main() {
     try {
       if (task.mode !== (values.deep ? 'deep' : 'daily'))
         throw Error('Dreaming 模式不一致，请检查服务版本并重新预览')
-      const { answer, changes } = await dreaming(task)
-      const result = await request({ command: 'dream-result', key: task.id, changes })
+      const autoPublish = values.scheduled === true && process.env.BRAIN_DREAM_PUBLISH === '1'
+      const { answer, changes } = await dreaming({ ...task, autoPublish })
+      const result = (await request({
+        command: 'dream-result',
+        key: task.id,
+        changes,
+        autoPublish,
+      })) as { status: string; output?: string }
+      if (autoPublish && result.status === 'draft') throw Error('宿主版本未支持自动发布，请核验候选')
       console.log(
         JSON.stringify(
           values.scheduled
-            ? { status: (result as { status: string }).status }
+            ? { status: result.status, output: result.output }
             : { ...result, mode: task.mode, answer },
           null,
           2,

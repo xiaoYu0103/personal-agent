@@ -54,6 +54,7 @@ function readArgs(request: unknown) {
     key: field('key'),
     preview: field('preview'),
     deep: args.deep === true,
+    autoPublish: args.autoPublish === true,
 
     replaces: field('replaces'),
     review: args.review === true,
@@ -392,7 +393,7 @@ export class Memory {
       case 'dream-start':
         return this.dreams.start(args.preview, args.deep)
       case 'dream-result':
-        return this.dreams.finish(args.key, (request as { changes: unknown }).changes)
+        return this.dreams.finish(args.key, (request as { changes: unknown }).changes, args.autoPublish)
       case 'dream-fail':
         return this.dreams.cancel(args.key)
       case 'inbox':

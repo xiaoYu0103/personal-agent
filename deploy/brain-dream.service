@@ -1,5 +1,5 @@
 [Unit]
-Description=Prepare a private memory draft for review
+Description=Run daily memory consolidation
 After=personal-agent.service
 Requisite=personal-agent.service
 ConditionPathIsMountPoint=/var/lib/pabrain

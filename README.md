@@ -96,7 +96,7 @@ $batch = .\brain.cmd stage | ConvertFrom-Json
 
 日常整理只在有日志变化时运行。深度回顾可在日常整理已完成、没有新日志时重新审视长期理解。两者独立记录进度，共用一个候选位置。已有候选时先查看 `brain diff <ID>`，确认后选择 `brain publish <ID>` 或 `brain discard <ID>`。
 
-仅在 ready 时用对应模式和本次 preview 发送。模型可查阅整个已发布副本，问题与选读内容会发往 Agent Plan。预览后若更改准则或输入版本，需要重新预览。定时执行、自动注入默认关闭，定时整理同样只生成候选。[运行细节与独立授权](docs/MEMORY-REFACTOR.md#可选自动化)
+仅在 ready 时用对应模式和本次 preview 发送。模型可查阅整个已发布副本，问题与选读内容会发往 Agent Plan。预览后若更改准则或输入版本，需要重新预览。定时执行、自动发布和默认注入分别控制，默认关闭。设置 `BRAIN_DREAM_PUBLISH=1` 后，获准的定时任务通过校验即提交到记忆库。手动整理仍生成候选。[运行细节与独立授权](docs/MEMORY-REFACTOR.md#可选自动化)
 
 ## 本机数据与权限
 

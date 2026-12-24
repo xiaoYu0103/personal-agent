@@ -1,5 +1,5 @@
 [Unit]
-Description=Prepare a long-term memory review draft
+Description=Run long-term memory review
 After=personal-agent.service
 Requisite=personal-agent.service
 ConditionPathIsMountPoint=/var/lib/pabrain

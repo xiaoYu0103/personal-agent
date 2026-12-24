@@ -226,3 +226,19 @@ test('migration checks the old navigation and keeps handwritten core text withou
   assert.match(snapshot(vault).files['journal/2026/12/21.md'], new RegExp(item.id))
   assert.equal(migrate(home, vault).status, 'unchanged')
 })
+
+test('interrupted automatic publish recovers according to the actual branch tip', (t) => {
+  const { run, start, record, finish, home, git, close, reopen } = fixture(t)
+  const entry = record('interrupt')
+  for (const advanced of [false, true]) {
+    const draft = finish(start(), { 'wiki/recovery.md': '可恢复 ' + entry.id })
+    close()
+    const db = new DatabaseSync(join(home, 'runtime.sqlite'))
+    db.prepare("UPDATE dreams SET state='running',started=0 WHERE id=?").run(draft.id)
+    db.close()
+    if (advanced) git('merge', '--ff-only', draft.output)
+    reopen()
+    assert.equal(run('dream').status, advanced ? 'empty' : 'ready')
+    assert.equal(run('recall', '可恢复').hits.length, advanced ? 1 : 0)
+  }
+})

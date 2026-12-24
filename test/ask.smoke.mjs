@@ -26,6 +26,7 @@ const env = {
 delete env.BRAIN_GATEWAY
 delete env.BRAIN_DREAM_AUTO
 delete env.BRAIN_DEEP_DREAM_AUTO
+delete env.BRAIN_DREAM_PUBLISH
 delete env.BRAIN_INJECT_CONTEXT
 const guide = readFileSync('DREAMING.md', 'utf8').trim()
 const firstPrompt = () => JSON.stringify(calls[0].messages)
@@ -223,6 +224,7 @@ try {
     { tool: 'read', args: { file_path: 'wiki/项目进度.md' } },
     { file_path: 'notes/经验.md', content: '跨期归纳 ' + ids[0] },
   ]
+  env.BRAIN_DREAM_PUBLISH = '1'
   const deepResult = await promisify(execFile)(
     process.execPath,
     ['dist/cli.js', 'dream', '--deep', '--send', deep.preview],
@@ -248,6 +250,18 @@ try {
   )
   assert.deepEqual(JSON.parse(scheduled.stdout), { status: 'unchanged' })
   assert.match(firstPrompt(), /本次任务 · 深度回顾/)
+  calls.length = 0
+  commands = [command, { file_path: 'notes/经验.md', content: '自动发布 ' + ids[0] }]
+  const published = await promisify(execFile)(
+    process.execPath,
+    ['dist/cli.js', 'dream', '--deep', '--scheduled'],
+    { cwd: dir, env, timeout: 45000 },
+  )
+  const outcome = JSON.parse(published.stdout)
+  assert.equal(outcome.status, 'published')
+  assert.match(outcome.output, /^[a-f0-9]{40,64}$/)
+  assert.match(firstPrompt(), /自动发布/)
+  assert.match(readFileSync(join(dir, 'vault/notes/经验.md'), 'utf8'), /自动发布/)
   const next = cli('dream', '--deep')
   assert(next.lastRunAt)
   assert.deepEqual(next.files, [])

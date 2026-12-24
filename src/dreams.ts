@@ -108,10 +108,15 @@ export class Dreams {
     return { ...p, id, required }
   }
   cancel(id: string) {
+    const r = this.get(id)
+    if (r.state === 'running' && r.output && this.git.contains(r.branch, r.output)) {
+      this.state(id, 'published')
+      return { id, status: 'published' }
+    }
     this.db.prepare("UPDATE dreams SET state='failed' WHERE id=? AND state='running'").run(id)
     return { id, status: 'failed' }
   }
-  finish(id: string, changes: unknown) {
+  finish(id: string, changes: unknown, autoPublish = false) {
     const r = this.get(id)
     if (r.state !== 'running') throw Error('整理任务已结束')
     try {
@@ -161,6 +166,14 @@ export class Dreams {
         return { id, status: 'unchanged' }
       }
       const output = this.git.draft(id, r.base, edits)
+      if (autoPublish) {
+        // Record the target before moving HEAD. Recovery can distinguish a completed
+        // fast-forward from an interrupted attempt without blocking on a draft.
+        this.db.prepare('UPDATE dreams SET output=? WHERE id=?').run(output, id)
+        this.git.publish(r.branch, r.base, output)
+        this.state(id, 'published')
+        return { id, status: 'published', output }
+      }
       this.db.prepare("UPDATE dreams SET state='draft',output=? WHERE id=?").run(output, id)
       return { id, status: 'draft', output, files: [...edits.keys()] }
     } catch (e) {

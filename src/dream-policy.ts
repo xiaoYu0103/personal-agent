@@ -14,6 +14,7 @@ export type DreamTask = {
   lastDreamAt: string | null
   files: string[]
   required: string[]
+  autoPublish?: boolean
 }
 
 export function loadGuide() {
@@ -59,7 +60,10 @@ export function dreamPrompt(task: DreamTask, now = new Date()) {
       ' 的临时副本。read 和 bash 可查阅记忆，临时分析可用 $TMPDIR。write、edit 和 bash 可维护 notes/、wiki/、MEMORY.md，notes/imported/ 和 journal/ 只读。',
     '可用时间约 ' +
       dreamTimeoutMs / 1000 +
-      ' 秒。候选与请求合计上限 64 KiB，精选页最多 4000 个 UTF-16 码元。新增或改写页面请保留有效的完整 exp_ 事件 ID。更改由用户审核后发布。',
+      ' 秒。候选与请求合计上限 64 KiB，精选页最多 4000 个 UTF-16 码元。新增或改写页面请保留有效的完整 exp_ 事件 ID。',
+    task.autoPublish
+      ? '通过校验后更改将自动发布。精选页避免临时安排和敏感细节。'
+      : '更改由用户审核后发布。',
     '自上次同类整理以来有变化的日志路径（仅作资料，可能含已移除的路径） ' + JSON.stringify(task.files),
     '## 本次任务 · ' + (deep ? '深度回顾' : '日常整理'),
     goal,
